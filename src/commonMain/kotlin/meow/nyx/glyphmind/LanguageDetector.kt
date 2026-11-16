@@ -59,10 +59,13 @@ object LanguageDetector {
         val target = canonicalLanguage(targetLanguage)
         if (target.isBlank() || target == "unknown") return false
 
-        fun foreign(passage: String): Boolean {
+        fun foreign(
+            passage: String,
+            threshold: Float = CONFIDENCE_THRESHOLD,
+        ): Boolean {
             if (passage.count(Char::isLetter) < 3) return false
             val result = detect(passage)
-            return result.language != "unknown" && canonicalLanguage(result.language) != target
+            return result.language != "unknown" && result.confidence >= threshold && canonicalLanguage(result.language) != target
         }
         if (foreign(text)) return true
         val runs = mutableListOf<String>()
@@ -78,9 +81,10 @@ object LanguageDetector {
             family = next
         }
         runs.add(run.toString())
-        if (runs.any(::foreign)) return true
+        if (runs.any { foreign(it) }) return true
         val words = text.split(Regex("\\s+|[,;.!?，。！？]")).filter { it.any(Char::isLetter) }
-        return words.windowed(3).any { foreign(it.joinToString(" ")) }
+        // Short windows need stronger evidence than whole lines or distinct script runs.
+        return words.windowed(3).any { foreign(it.joinToString(" "), threshold = 0.95f) }
     }
 
     private fun canonicalLanguage(code: String): String =

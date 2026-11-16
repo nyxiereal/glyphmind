@@ -2,6 +2,7 @@ package meow.nyx.glyphmind
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LanguageDetectorTest {
@@ -15,6 +16,13 @@ class LanguageDetectorTest {
     fun emptyAndUncertainLinesNeverDefaultToEnglish() {
         for (text in listOf("", "123 🎵!?", "x")) assertEquals("unknown", LanguageDetector.detect(text).language, text)
         assertEquals(emptyMap(), LanguageDetector.languageShare(listOf("...", "")))
+    }
+
+    @Test
+    fun mixedPassagesRequireConfidentShortWindows() {
+        assertFalse(LanguageDetector.hasForeignPassage("Eu quero cantar esta canção", "pt-BR"))
+        assertTrue(LanguageDetector.hasForeignPassage("I will remember this song forever 忘れない", "en"))
+        assertTrue(LanguageDetector.hasForeignPassage("Je garde cette chanson dans mon cœur I will remember you", "fr"))
     }
 
     @Test
