@@ -7,16 +7,16 @@ Pure common Kotlin romanization and local language detection for lyrics. Targets
 ```kotlin
 repositories {
     maven("https://jitpack.io") {
-        content { includeGroup("com.github.nyxiereal") }
+        content { includeGroup("com.github.nyxiereal.glyphmind") }
     }
 }
 
 commonMain.dependencies {
-    implementation("com.github.nyxiereal:glyphmind:0.1.0")
+    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.1.0")
 }
 ```
 
-Kotlin 2.4.21 and coroutines 1.11.0 match Metrolist. The only other runtime dependency is kotlinx-io 0.9.1 for common filesystem operations. JitPack uses JDK 21 and Gradle module metadata. The repository and tag must be published before the coordinate can resolve remotely.
+Kotlin 2.4.21 and coroutines 1.11.0 match Metrolist. The only other runtime dependency is kotlinx-io 0.9.1 for common filesystem operations. JitPack uses JDK 21 and Gradle module metadata. JitPack publishes the multiplatform modules under the `com.github.nyxiereal.glyphmind` group.
 
 ## API
 
