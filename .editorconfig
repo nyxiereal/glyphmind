@@ -1,0 +1,9 @@
+root = true
+
+[*.{kt,kts}]
+ktlint_function_naming_ignore_when_annotated_with = Composable
+ktlint_standard_kdoc = disabled
+
+[**/{DetectorModel,Heldout,JapaneseOracle}.kt]
+ktlint_standard_max-line-length = disabled
+ktlint_standard_filename = disabled

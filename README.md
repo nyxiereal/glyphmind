@@ -1,0 +1,151 @@
+# glyphmind
+
+Pure common Kotlin romanization and local language detection for lyrics. Targets are JVM, iOS arm64, iOS Simulator arm64 and iOS x64. Android consumes the JVM variant. There is no Android target, HTTP client, JavaScript or platform transliteration API.
+
+## Install
+
+```kotlin
+repositories {
+    maven("https://jitpack.io") {
+        content { includeGroup("com.github.nyxiereal") }
+    }
+}
+
+commonMain.dependencies {
+    implementation("com.github.nyxiereal:glyphmind:0.1.0")
+}
+```
+
+Kotlin 2.4.21 and coroutines 1.11.0 match Metrolist. The only other runtime dependency is kotlinx-io 0.9.1 for common filesystem operations. JitPack uses JDK 21 and Gradle module metadata. The repository and tag must be published before the coordinate can resolve remotely.
+
+## API
+
+```kotlin
+import meow.nyx.glyphmind.DictionaryPack
+import meow.nyx.glyphmind.DictionaryPacks
+import meow.nyx.glyphmind.LanguageDetector
+import meow.nyx.glyphmind.LyricsRomanizer
+
+fun romanizer(
+    storageDirectory: String,
+    fetch: suspend (DictionaryPack) -> ByteArray,
+): LyricsRomanizer = LyricsRomanizer(DictionaryPacks(storageDirectory, fetch))
+
+suspend fun example(engine: LyricsRomanizer): String? {
+    val lyrics = "君のことが好き"
+    val languages = setOf("Japanese", "Chinese")
+    engine.prepareDictionariesIfNeeded(lyrics, languages)
+    return engine.romanize(lyrics, lyrics, languages, cyrillicByLine = false)
+}
+
+val line = LanguageDetector.detect("君のことが好き")
+val lines = LanguageDetector.detectLines(listOf("君のことが好き", "I will remember you"))
+val shares = LanguageDetector.languageShare(listOf("君のことが好き", "I will remember you"))
+```
+
+`Detection` contains a BCP-47 `language` and a `Float` confidence score. `detectLines` preserves order and returns `unknown` for punctuation, empty or uncertain lines. `languageShare` weights each line's decision by letter count, retains uncertain letters under `unknown`, and ignores lines without letters. There is no default language. `hasForeignPassage(text, targetLanguage)` supports translation decisions by checking whole lines, script runs and overlapping three-word passages. It treats regional tags as the same base language.
+
+`LyricsRomanizer()` works without storage. It keeps kanji and Mandarin unchanged until their packs are available and still converts kana and the bundled scripts. `requiredDictionaries` lets a host inspect download needs. Downloads run only through the supplied suspend function; bound response size to the pack's `size`, honor cancellation and apply HTTP timeouts. Preparation throws on failed installs so the host can report or retry the failure while retaining fallback text. Construct one long-lived romanizer per application storage directory.
+
+`romanizeWords` accepts Glyphmind `WordTimestamp` values and preserves their timing and flags. `alignRomanizationAnchors`, `romanizeIsolatedWord`, `romanizeKana`, `romanizeJapanese`, `romanizeMandarin`, `stripAccents` and `isPurelyLatinScript` expose the ported behavior. The enabled-language names match Metrolist's settings: Japanese, Chinese, Korean, Arabic, Hindi, Punjabi, Thai, Russian, Ukrainian, Serbian, Bulgarian, Belarusian, Kyrgyz and Macedonian. Unknown setting names enable no additional conversion.
+
+Kana, Hangul, Arabic, Thai, Devanagari, Gurmukhi and Cyrillic retain the Metrolist rules. Japanese uses a Kotlin port of Kuromoji NORMAL-mode Viterbi tokenization. Confident Han-only line detection can override the song-level Japanese/Chinese heuristic; short and uncertain lines retain that context. Mandarin deliberately preserves the old JVM phrase selection, tone marks, punctuation, BMP coverage and surrogate behavior. These readings now apply on iOS too.
+
+## Dictionary packs
+
+Packs are pinned to GitHub release tag `dict-v1`. They are downloaded separately and never bundled in the library. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. No additional Arabic or Hindi exception pack ships; these retain the existing rules because no separate dataset has been integrated and measured against them.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `japanese.gjp` | 14,488,108 | `cc2436efdc09470f779e62eb370c92c28e6e3be9ab58bc1684329fb496bae4d8` |
+| `mandarin.bin` | 264,352 | `ed3f75c21aadf72819f226ab47d17ccc35166c1acc2e2d0ae1d0801ea77f4fa0` |
+
+## Detector model and accuracy
+
+The bundled model uses hashed character 1-5 grams with 12,288 bins and signed 8-bit weights per language. Script checks narrow the candidates before scoring. The model loads lazily from generated common Kotlin data, without platform resource APIs. Confidence is an uncalibrated score margin with a 0.55 acceptance threshold, not a probability of correctness.
+
+Training combines FLORES-200 dev rows 1-800 with a committed, attributed Tatoeba snapshot. The Tatoeba split is selected by a stable text hash before training. FLORES devtest and Tatoeba test rows are excluded from fitting. All download URLs, source checksums, snapshot checksums and model checksums are committed. [NOTICE.md](NOTICE.md) records authors, transformations and license terms.
+
+The binary model is **676,406 bytes**. Its Base64 representation is under 1 MB too. Measured top-1 accuracy, counting unknown as incorrect, is **96.03%** on FLORES devtest and **91.90%** on the held-out Tatoeba sample. These are sentence benchmarks, not measured lyric accuracy.
+
+Short words, names, code-switching, Bosnian/Croatian, Indonesian/Malay and Scandinavian languages are harder. Latin Serbian and Arabic-script Malay are not separately trained classes. Chinese text shared by both writing systems may be unknown or receive either Chinese tag. Hindi in Latin script is not a trained class. Do not treat a confident score as a semantic guarantee or use unknown as English. Applications should keep manual translation available.
+
+| Language | FLORES accuracy | FLORES unknown | Tatoeba n | Tatoeba accuracy | Tatoeba unknown |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ar | 100.0% | 0.0% | 500 | 99.2% | 0.6% |
+| be | 100.0% | 0.0% | 500 | 98.6% | 0.4% |
+| bg | 99.3% | 0.2% | 500 | 94.2% | 2.8% |
+| bn | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
+| bs | 82.2% | 12.5% | 155 | 16.1% | 16.8% |
+| ca | 99.8% | 0.0% | 500 | 93.8% | 2.4% |
+| cs | 98.5% | 0.6% | 500 | 90.6% | 4.4% |
+| da | 96.8% | 1.9% | 500 | 79.8% | 10.4% |
+| de | 99.7% | 0.2% | 500 | 99.4% | 0.0% |
+| el | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
+| en | 99.9% | 0.0% | 500 | 99.4% | 0.2% |
+| es | 99.8% | 0.0% | 500 | 93.6% | 3.8% |
+| et | 99.8% | 0.0% | 500 | 98.0% | 0.6% |
+| fa | 100.0% | 0.0% | 500 | 99.4% | 0.2% |
+| fi | 100.0% | 0.0% | 500 | 98.2% | 0.6% |
+| fil | 99.9% | 0.0% | 500 | 99.2% | 0.8% |
+| fr | 99.7% | 0.2% | 500 | 98.0% | 0.6% |
+| he | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
+| hi | 99.9% | 0.0% | 500 | 98.2% | 0.8% |
+| hr | 9.7% | 19.5% | 500 | 64.6% | 23.4% |
+| hu | 99.9% | 0.1% | 500 | 98.0% | 0.6% |
+| id | 90.9% | 6.1% | 500 | 74.6% | 13.0% |
+| it | 99.9% | 0.0% | 500 | 97.2% | 1.2% |
+| ja | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
+| ko | 99.8% | 0.1% | 500 | 100.0% | 0.0% |
+| ky | 99.9% | 0.1% | 92 | 100.0% | 0.0% |
+| lt | 100.0% | 0.0% | 500 | 97.2% | 1.2% |
+| lv | 100.0% | 0.0% | 500 | 99.4% | 0.4% |
+| mk | 99.4% | 0.3% | 500 | 93.4% | 3.0% |
+| ml | 100.0% | 0.0% | 79 | 100.0% | 0.0% |
+| mr | 100.0% | 0.0% | 500 | 99.2% | 0.6% |
+| ms | 53.8% | 21.7% | 500 | 65.8% | 16.0% |
+| nb | 91.4% | 4.6% | 500 | 75.6% | 11.8% |
+| ne | 99.8% | 0.1% | 489 | 99.6% | 0.4% |
+| nl | 99.8% | 0.0% | 500 | 97.0% | 1.0% |
+| nn | 93.8% | 3.5% | 500 | 78.6% | 10.0% |
+| pa | 99.9% | 0.0% | 25 | 100.0% | 0.0% |
+| pl | 99.9% | 0.0% | 500 | 99.4% | 0.0% |
+| pt | 99.7% | 0.1% | 500 | 97.4% | 1.2% |
+| ro | 99.9% | 0.0% | 500 | 98.0% | 0.8% |
+| ru | 99.2% | 0.2% | 500 | 96.2% | 1.8% |
+| si | 100.0% | 0.0% | 9 | 100.0% | 0.0% |
+| sk | 99.7% | 0.2% | 500 | 86.4% | 6.8% |
+| sl | 99.7% | 0.2% | 345 | 84.1% | 8.1% |
+| sr | 84.1% | 5.7% | 500 | 35.0% | 18.0% |
+| sv | 99.6% | 0.4% | 500 | 92.6% | 3.2% |
+| ta | 100.0% | 0.0% | 51 | 100.0% | 0.0% |
+| te | 99.7% | 0.0% | 37 | 100.0% | 0.0% |
+| th | 99.9% | 0.0% | 500 | 99.8% | 0.0% |
+| tr | 100.0% | 0.0% | 500 | 99.4% | 0.2% |
+| uk | 100.0% | 0.0% | 500 | 95.2% | 2.2% |
+| ur | 100.0% | 0.0% | 285 | 99.6% | 0.4% |
+| vi | 100.0% | 0.0% | 500 | 99.8% | 0.2% |
+| zh-Hans | 93.8% | 4.5% | 265 | 78.9% | 14.3% |
+| zh-Hant | 93.4% | 4.2% | 287 | 77.0% | 13.9% |
+
+Each FLORES language has 1,012 held-out sentences. Small Tatoeba sample sizes for some scripts make their percentages less informative. `data/accuracy.json` records exact counts. `commonTest` checks an accuracy floor on the committed held-out subset and covers empty input, script routing and letter-weighted shares.
+
+## Reproduce and test
+
+Use JDK 21, Python 3 and the pinned NumPy in `scripts/requirements.txt` for training. The normal Kotlin build uses the committed model and does not download corpora or packs. Tests that need dictionaries read `build/dict-packs/`.
+
+```sh
+./gradlew buildDictionaryPacks
+python3 -m pip install -r scripts/requirements.txt
+./gradlew trainDetector checkModelAccuracy
+ktlint --format 'src/**/*.kt' '*.kts'
+./gradlew jvmTest compileTestKotlinIosArm64 compileTestKotlinIosSimulatorArm64 publishToMavenLocal
+```
+
+`kotlin.native.enableKlibsCrossCompilation=true` allows all three Apple klibs and their publications to build on Linux. Simulator execution needs macOS; provision `build/dict-packs/` in the test process's working directory before running native tests. The Apple test compilation does not establish simulator runtime behavior.
+
+`scripts/snapshot_tatoeba.py` documents snapshot acquisition and checks upstream export pins before accepting data. Weekly URLs change, so routine reproduction uses the committed snapshot. Japanese fixtures come from `scripts/ExportJapanese.java` using the pinned JVM artifacts; `data/japanese-input.txt` and `data/japanese-oracle.tsv` retain the inputs and results.
+
+## License
+
+Glyphmind code is **GPL-3.0-only**, including the port from Metrolist contributors such as l6t9. Third-party source and data terms remain applicable. The derived model uses CC-BY-SA-4.0 with Tatoeba CC-BY-2.0-FR attribution; dictionary terms are documented separately. Read [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) and [licenses/](licenses/) before redistributing. JVM and source artifacts include the license texts under `META-INF/glyphmind/`.

@@ -1,0 +1,565 @@
+{
+  "corpus": "https://dl.fbaipublicfiles.com/nllb/flores200_dataset.tar.gz",
+  "corpus_sha256": "b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6",
+  "training_split": "dev rows 1..800",
+  "evaluation_split": "devtest",
+  "model_bytes": 676406,
+  "model_sha256": "955147b369eabddd7301b574f855448dc7df9a77cae1a85237864c13ba58b379",
+  "per_language": {
+    "ar": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "be": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "bg": {
+      "n": 1012,
+      "correct": 1005,
+      "unknown": 2
+    },
+    "bn": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "bs": {
+      "n": 1012,
+      "correct": 832,
+      "unknown": 126
+    },
+    "ca": {
+      "n": 1012,
+      "correct": 1010,
+      "unknown": 0
+    },
+    "cs": {
+      "n": 1012,
+      "correct": 997,
+      "unknown": 6
+    },
+    "da": {
+      "n": 1012,
+      "correct": 980,
+      "unknown": 19
+    },
+    "de": {
+      "n": 1012,
+      "correct": 1009,
+      "unknown": 2
+    },
+    "el": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "en": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 0
+    },
+    "es": {
+      "n": 1012,
+      "correct": 1010,
+      "unknown": 0
+    },
+    "et": {
+      "n": 1012,
+      "correct": 1010,
+      "unknown": 0
+    },
+    "fa": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "fi": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "fil": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 0
+    },
+    "fr": {
+      "n": 1012,
+      "correct": 1009,
+      "unknown": 2
+    },
+    "he": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "hi": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 0
+    },
+    "hr": {
+      "n": 1012,
+      "correct": 98,
+      "unknown": 197
+    },
+    "hu": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 1
+    },
+    "id": {
+      "n": 1012,
+      "correct": 920,
+      "unknown": 62
+    },
+    "it": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 0
+    },
+    "ja": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "ko": {
+      "n": 1012,
+      "correct": 1010,
+      "unknown": 1
+    },
+    "ky": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 1
+    },
+    "lt": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "lv": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "mk": {
+      "n": 1012,
+      "correct": 1006,
+      "unknown": 3
+    },
+    "ml": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "mr": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "ms": {
+      "n": 1012,
+      "correct": 544,
+      "unknown": 220
+    },
+    "nb": {
+      "n": 1012,
+      "correct": 925,
+      "unknown": 47
+    },
+    "ne": {
+      "n": 1012,
+      "correct": 1010,
+      "unknown": 1
+    },
+    "nl": {
+      "n": 1012,
+      "correct": 1010,
+      "unknown": 0
+    },
+    "nn": {
+      "n": 1012,
+      "correct": 949,
+      "unknown": 35
+    },
+    "pa": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 0
+    },
+    "pl": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 0
+    },
+    "pt": {
+      "n": 1012,
+      "correct": 1009,
+      "unknown": 1
+    },
+    "ro": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 0
+    },
+    "ru": {
+      "n": 1012,
+      "correct": 1004,
+      "unknown": 2
+    },
+    "si": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "sk": {
+      "n": 1012,
+      "correct": 1009,
+      "unknown": 2
+    },
+    "sl": {
+      "n": 1012,
+      "correct": 1009,
+      "unknown": 2
+    },
+    "sr": {
+      "n": 1012,
+      "correct": 851,
+      "unknown": 58
+    },
+    "sv": {
+      "n": 1012,
+      "correct": 1008,
+      "unknown": 4
+    },
+    "ta": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "te": {
+      "n": 1012,
+      "correct": 1009,
+      "unknown": 0
+    },
+    "th": {
+      "n": 1012,
+      "correct": 1011,
+      "unknown": 0
+    },
+    "tr": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "uk": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "ur": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "vi": {
+      "n": 1012,
+      "correct": 1012,
+      "unknown": 0
+    },
+    "zh-Hans": {
+      "n": 1012,
+      "correct": 949,
+      "unknown": 46
+    },
+    "zh-Hant": {
+      "n": 1012,
+      "correct": 945,
+      "unknown": 43
+    }
+  },
+  "tatoeba_sha256": "1215f0be4c38c74d6d89c6b90831edde9ea0f4ec9d224ba243479d145c4b2e65",
+  "tatoeba_per_language": {
+    "ar": {
+      "n": 500,
+      "correct": 496,
+      "unknown": 3
+    },
+    "be": {
+      "n": 500,
+      "correct": 493,
+      "unknown": 2
+    },
+    "bg": {
+      "n": 500,
+      "correct": 471,
+      "unknown": 14
+    },
+    "bn": {
+      "n": 500,
+      "correct": 500,
+      "unknown": 0
+    },
+    "bs": {
+      "n": 155,
+      "correct": 25,
+      "unknown": 26
+    },
+    "ca": {
+      "n": 500,
+      "correct": 469,
+      "unknown": 12
+    },
+    "cs": {
+      "n": 500,
+      "correct": 453,
+      "unknown": 22
+    },
+    "da": {
+      "n": 500,
+      "correct": 399,
+      "unknown": 52
+    },
+    "de": {
+      "n": 500,
+      "correct": 497,
+      "unknown": 0
+    },
+    "el": {
+      "n": 500,
+      "correct": 500,
+      "unknown": 0
+    },
+    "en": {
+      "n": 500,
+      "correct": 497,
+      "unknown": 1
+    },
+    "es": {
+      "n": 500,
+      "correct": 468,
+      "unknown": 19
+    },
+    "et": {
+      "n": 500,
+      "correct": 490,
+      "unknown": 3
+    },
+    "fa": {
+      "n": 500,
+      "correct": 497,
+      "unknown": 1
+    },
+    "fi": {
+      "n": 500,
+      "correct": 491,
+      "unknown": 3
+    },
+    "fil": {
+      "n": 500,
+      "correct": 496,
+      "unknown": 4
+    },
+    "fr": {
+      "n": 500,
+      "correct": 490,
+      "unknown": 3
+    },
+    "he": {
+      "n": 500,
+      "correct": 500,
+      "unknown": 0
+    },
+    "hi": {
+      "n": 500,
+      "correct": 491,
+      "unknown": 4
+    },
+    "hr": {
+      "n": 500,
+      "correct": 323,
+      "unknown": 117
+    },
+    "hu": {
+      "n": 500,
+      "correct": 490,
+      "unknown": 3
+    },
+    "id": {
+      "n": 500,
+      "correct": 373,
+      "unknown": 65
+    },
+    "it": {
+      "n": 500,
+      "correct": 486,
+      "unknown": 6
+    },
+    "ja": {
+      "n": 500,
+      "correct": 500,
+      "unknown": 0
+    },
+    "ko": {
+      "n": 500,
+      "correct": 500,
+      "unknown": 0
+    },
+    "ky": {
+      "n": 92,
+      "correct": 92,
+      "unknown": 0
+    },
+    "lt": {
+      "n": 500,
+      "correct": 486,
+      "unknown": 6
+    },
+    "lv": {
+      "n": 500,
+      "correct": 497,
+      "unknown": 2
+    },
+    "mk": {
+      "n": 500,
+      "correct": 467,
+      "unknown": 15
+    },
+    "ml": {
+      "n": 79,
+      "correct": 79,
+      "unknown": 0
+    },
+    "mr": {
+      "n": 500,
+      "correct": 496,
+      "unknown": 3
+    },
+    "ms": {
+      "n": 500,
+      "correct": 329,
+      "unknown": 80
+    },
+    "nb": {
+      "n": 500,
+      "correct": 378,
+      "unknown": 59
+    },
+    "ne": {
+      "n": 489,
+      "correct": 487,
+      "unknown": 2
+    },
+    "nl": {
+      "n": 500,
+      "correct": 485,
+      "unknown": 5
+    },
+    "nn": {
+      "n": 500,
+      "correct": 393,
+      "unknown": 50
+    },
+    "pa": {
+      "n": 25,
+      "correct": 25,
+      "unknown": 0
+    },
+    "pl": {
+      "n": 500,
+      "correct": 497,
+      "unknown": 0
+    },
+    "pt": {
+      "n": 500,
+      "correct": 487,
+      "unknown": 6
+    },
+    "ro": {
+      "n": 500,
+      "correct": 490,
+      "unknown": 4
+    },
+    "ru": {
+      "n": 500,
+      "correct": 481,
+      "unknown": 9
+    },
+    "si": {
+      "n": 9,
+      "correct": 9,
+      "unknown": 0
+    },
+    "sk": {
+      "n": 500,
+      "correct": 432,
+      "unknown": 34
+    },
+    "sl": {
+      "n": 345,
+      "correct": 290,
+      "unknown": 28
+    },
+    "sr": {
+      "n": 500,
+      "correct": 175,
+      "unknown": 90
+    },
+    "sv": {
+      "n": 500,
+      "correct": 463,
+      "unknown": 16
+    },
+    "ta": {
+      "n": 51,
+      "correct": 51,
+      "unknown": 0
+    },
+    "te": {
+      "n": 37,
+      "correct": 37,
+      "unknown": 0
+    },
+    "th": {
+      "n": 500,
+      "correct": 499,
+      "unknown": 0
+    },
+    "tr": {
+      "n": 500,
+      "correct": 497,
+      "unknown": 1
+    },
+    "uk": {
+      "n": 500,
+      "correct": 476,
+      "unknown": 11
+    },
+    "ur": {
+      "n": 285,
+      "correct": 284,
+      "unknown": 1
+    },
+    "vi": {
+      "n": 500,
+      "correct": 499,
+      "unknown": 1
+    },
+    "zh-Hans": {
+      "n": 265,
+      "correct": 209,
+      "unknown": 38
+    },
+    "zh-Hant": {
+      "n": 287,
+      "correct": 221,
+      "unknown": 40
+    }
+  },
+  "accuracy": 0.9603485447358965,
+  "tatoeba_accuracy": 0.9190058850925102
+}

@@ -1,0 +1,12 @@
+{
+  "japanese.gjp": {
+    "size": 14488108,
+    "sha256": "cc2436efdc09470f779e62eb370c92c28e6e3be9ab58bc1684329fb496bae4d8",
+    "url": "https://github.com/nyxiereal/glyphmind/releases/download/dict-v1/japanese.gjp"
+  },
+  "mandarin.bin": {
+    "size": 264352,
+    "sha256": "ed3f75c21aadf72819f226ab47d17ccc35166c1acc2e2d0ae1d0801ea77f4fa0",
+    "url": "https://github.com/nyxiereal/glyphmind/releases/download/dict-v1/mandarin.bin"
+  }
+}

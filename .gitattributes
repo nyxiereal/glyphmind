@@ -1,0 +1,4 @@
+# Preserve corpus fixtures and upstream license text verbatim.
+data/*.tsv -whitespace
+data/japanese-input.txt -whitespace
+licenses/* -whitespace
