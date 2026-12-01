@@ -12,7 +12,7 @@ repositories {
 }
 
 commonMain.dependencies {
-    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.1.0")
+    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.1.1")
 }
 ```
 

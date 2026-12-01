@@ -35,6 +35,13 @@ class LyricsRomanizerTest {
         }
 
     @Test
+    fun readsPersonCounterIrregularly() {
+        assertEquals("futari dake no sora ga hirogaru", testRomanizer.romanizeJapanese("二人だけの空が広がる"))
+        assertEquals("hitori de", testRomanizer.romanizeJapanese("一人で"))
+        assertEquals("juu ichi nin", testRomanizer.romanizeJapanese("十一人"))
+    }
+
+    @Test
     fun japaneseLyricsContextDisambiguatesKanjiOnlyLineWhenChineseIsEnabled() =
         runBlocking {
             val words = listOf(WordTimestamp("君", 0.0, 1.0))

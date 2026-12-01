@@ -68,8 +68,11 @@ class LyricsRomanizer(
     fun romanizeJapanese(text: String): String {
         if (text.isBlank()) return text
         val tokenizer = installedJapanese() ?: return if (containsJapaneseKanji(text)) text else romanizeKana(text)
+        val tokens = tokenizer.tokenize(text)
         val readings =
-            tokenizer.tokenize(text).mapNotNull { token ->
+            tokens.mapIndexedNotNull { i, token ->
+                if (token.surface == "人" && personCounterReading(tokens, i - 1) != null) return@mapIndexedNotNull null
+                personCounterReading(tokens, i)?.let { return@mapIndexedNotNull it }
                 if (token.reading.isBlank() && containsJapaneseKanji(token.surface)) return text
                 token.reading.ifBlank { token.surface }.takeIf(String::isNotBlank)
             }
@@ -86,6 +89,23 @@ class LyricsRomanizer(
             .replace(Regex("([，。！？,.!?;:])(?=[a-zA-Z0-9])"), "$1 ")
             .trim()
     }
+
+    // IPADIC splits 一人/二人 into 一/イチ + 人/ニン; 十一人 and 千二人 keep the regular reading.
+    private fun personCounterReading(
+        tokens: List<JapaneseDictionary.Token>,
+        index: Int,
+    ): String? {
+        if (tokens.getOrNull(index + 1)?.surface != "人") return null
+        val previous = tokens.getOrNull(index - 1)?.surface?.lastOrNull()
+        if (previous != null && previous in japaneseNumerals) return null
+        return when (tokens.getOrNull(index)?.surface) {
+            "一", "1", "１" -> "ヒトリ"
+            "二", "2", "２" -> "フタリ"
+            else -> null
+        }
+    }
+
+    private val japaneseNumerals = "〇一二三四五六七八九十百千万億兆0123456789０１２３４５６７８９"
 
     private val maxAlignmentCells = 250_000L
     private val kana =
