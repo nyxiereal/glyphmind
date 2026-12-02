@@ -66,6 +66,11 @@ class HangulRomanizerTest {
     }
 
     @Test
+    fun dropsFinalHBeforeSWithoutAddingPronunciationTensification() {
+        assertEquals("daso naso joseumnida", romanizeHangul("닿소 낳소 좋습니다"))
+    }
+
+    @Test
     fun simplifiesFinalClustersAndSplitsThemForLiaison() {
         assertEquals("gap bak kkot anda ikda eopda", romanizeHangul("값 밖 꽃 앉다 읽다 없다"))
         assertEquals("ilgeo anja gapsi mana sireo", romanizeHangul("읽어 앉아 값이 많아 싫어"))

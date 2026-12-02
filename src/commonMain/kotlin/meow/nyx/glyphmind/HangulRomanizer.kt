@@ -121,6 +121,15 @@ private fun assimilateHangul(
         right.onset = 'ㅊ'
         return
     }
+    if (left.coda in "ㅎㄶㅀ" && right.onset == 'ㅅ') {
+        left.coda =
+            when (left.coda) {
+                'ㄶ' -> 'ㄴ'
+                'ㅀ' -> 'ㄹ'
+                else -> NO_HANGUL_CODA
+            }
+        return
+    }
 
     left.coda = neutralHangulCoda(left.coda)
     if (right.onset == 'ㄹ') {

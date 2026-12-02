@@ -20,6 +20,8 @@ The MPY1 pack combines Unicode Unihan 17.0.0 `kMandarin` readings with the chara
 
 Unihan uses Unicode License V3, retained in `licenses/Unicode-LICENSE.txt`. Pinyin's published POM declares Apache-2.0; its upstream text is retained in `licenses/pinyin-LICENSE.txt`. The Tatoeba snapshot builder also uses Unihan simplified/traditional variant properties to label Chinese examples.
 
+`UnicodeData.kt` contains Unicode 16.0.0 letter/mark boundaries and lowercase ranges, generated from Python's `unicodedata` by `scripts/generate_unicode.py`. The tables use Unicode License V3 in `licenses/Unicode-LICENSE.txt`. Common Kotlin reads these tables so detector normalization and letter counts agree across JVM, Native and the Python training code.
+
 ## Detector corpora
 
 [FLORES-200](https://github.com/facebookresearch/flores/tree/main/flores200), created by Meta AI and its translators, uses CC-BY-SA-4.0. The original archive is `https://dl.fbaipublicfiles.com/nllb/flores200_dataset.tar.gz`, SHA-256 `b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6`. Training uses dev rows 1-800. Devtest is evaluation-only. The license is in `licenses/CC-BY-SA-4.0.txt`. The source archive contains article metadata and translator-produced sentences. The committed evaluation sample retains their language and row order.

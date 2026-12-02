@@ -347,6 +347,7 @@ class LyricsRomanizer(
             'ң' to "ng",
             'ь' to "",
             'ъ' to "",
+            'ѝ' to "i",
         )
 
     fun stripAccents(text: String): String =
@@ -580,32 +581,47 @@ class LyricsRomanizer(
 
             val prefersJapanese = prefersJapaneseHanReading(fullText, enabledLanguages)
             val isJapanese = usesJapaneseReading(normalizeKana(lineToProcess), enabledLanguages, prefersJapanese)
-            val passages = romanizationRuns(sourceText).map { it to sourceText.substring(it) }
+            val guideTexts = normalizeTimedKana(words, "Japanese" in enabledLanguages)
+            val guideSource = guideTexts.mapIndexed { i, text -> text + if (words[i].hasTrailingSpace) " " else "" }.joinToString("")
+            val passages = romanizationRuns(guideSource).map { it to guideSource.substring(it) }
 
             var sourceOffset = 0
             val isolatedGuides =
                 words
-                    .map { word ->
+                    .mapIndexed { wordIndex, word ->
                         val wordOffset = sourceOffset
-                        sourceOffset += word.text.length + if (word.hasTrailingSpace) 1 else 0
-                        romanizeScriptRuns(word.text) { rawPart, partOffset ->
-                            val part = if ("Japanese" in enabledLanguages) normalizeKana(rawPart) else rawPart
-                            val position = wordOffset + partOffset
-                            val passage = passages.firstOrNull { position in it.first }?.second ?: rawPart
-                            if (containsJapaneseKanji(part) &&
-                                usesJapaneseReading(normalizeKana(passage), enabledLanguages, prefersJapanese)
-                            ) {
-                                romanizeJapanese(part)
-                            } else {
-                                romanizeLine(
-                                    fullText,
-                                    part,
-                                    enabledLanguages,
-                                    detectionText = if (cyrillicByLine) lineToProcess else fullText,
-                                )
-                                    ?: part
-                            }
-                        }.ifBlank { word.text }
+                        val wordEnd = wordOffset + guideTexts[wordIndex].length
+                        sourceOffset = wordEnd + if (word.hasTrailingSpace) 1 else 0
+                        passages.joinToString("") { (range, passage) ->
+                            val start = maxOf(wordOffset, range.first)
+                            val end = minOf(wordEnd, range.last + 1)
+                            if (start >= end) return@joinToString ""
+                            val part = guideSource.substring(start, end)
+                            val leading = part.takeWhile(Char::isWhitespace)
+                            val trailing = if (part.isNotBlank()) part.takeLastWhile(Char::isWhitespace) else ""
+                            val content = part.trim()
+                            val japanesePassage = usesJapaneseReading(passage, enabledLanguages, prefersJapanese)
+                            val converted =
+                                when {
+                                    japanesePassage -> {
+                                        romanizeJapanese(content)
+                                    }
+
+                                    "Chinese" in enabledLanguages && containsJapaneseKanji(passage) -> {
+                                        romanizeMandarin(content)
+                                    }
+
+                                    else -> {
+                                        romanizeLine(
+                                            fullText,
+                                            content,
+                                            enabledLanguages,
+                                            detectionText = if (cyrillicByLine) lineToProcess else fullText,
+                                        ) ?: content
+                                    }
+                                }
+                            leading + converted + trailing
+                        }
                     }.let { if (isJapanese) doubleSplitSokuon(words, it) else it }
             val aligned = alignRomanizationAnchors(lineRoman, isolatedGuides, words)
             val romanWords =
@@ -620,6 +636,26 @@ class LyricsRomanizer(
             Pair(finalRomanText, romanWords)
         }
 
+    private fun normalizeTimedKana(
+        words: List<WordTimestamp>,
+        enabled: Boolean,
+    ): List<String> {
+        if (!enabled) return words.map { it.text }
+        val texts = words.map { normalizeKana(it.text) }.toMutableList()
+        for (index in 1 until texts.size) {
+            while (texts[index].firstOrNull()?.let { it in "\u3099\u309a\u309b\u309c" } == true) {
+                var previous = index - 1
+                while (previous > 0 && texts[previous].isEmpty() && !words[previous].hasTrailingSpace) previous--
+                if (words[previous].hasTrailingSpace || texts[previous].isEmpty()) break
+                val composed = normalizeKana(texts[previous].last().toString() + texts[index].first())
+                if (composed.length != 1) break
+                texts[previous] = texts[previous].dropLast(1) + composed
+                texts[index] = texts[index].drop(1)
+            }
+        }
+        return texts
+    }
+
     // A small tsu split from its following syllable has no kana to double, so borrow the next guide's consonant.
     private fun doubleSplitSokuon(
         words: List<WordTimestamp>,
@@ -629,6 +665,7 @@ class LyricsRomanizer(
             val endsWithSokuon =
                 words[i]
                     .text
+                    .let(::normalizeKana)
                     .trimEnd()
                     .lastOrNull()
                     ?.let { it == 'っ' || it == 'ッ' } == true
@@ -675,6 +712,7 @@ class LyricsRomanizer(
             val guideRom = romanizedGuides[i - 1]
             val origWordText = words.getOrNull(i - 1)?.text.orEmpty()
             val isLatin = isPurelyLatinScript(origWordText)
+            val unchanged = guideRom == origWordText && guideRom.isNotBlank() && fullText.contains(guideRom.trim())
             val guideLen = guideRom.length
 
             val minLen =
@@ -698,6 +736,7 @@ class LyricsRomanizer(
                     if (dp[i - 1][k] == Double.MAX_VALUE) continue
 
                     val candidate = fullText.substring(k, j)
+                    if (unchanged && candidate.trim() != guideRom.trim()) continue
                     val segmentCost = calculateMatchCost(candidate, guideRom, isLatin)
                     val totalCost = dp[i - 1][k] + segmentCost
 
@@ -870,14 +909,24 @@ class LyricsRomanizer(
                 .replace("І\u0308", "Ї")
                 .replace("у\u0306", "ў")
                 .replace("У\u0306", "Ў")
+                .replace("г\u0301", "ѓ")
+                .replace("Г\u0301", "Ѓ")
+                .replace("к\u0301", "ќ")
+                .replace("К\u0301", "Ќ")
+                .replace("и\u0300", "ѝ")
+                .replace("И\u0300", "Ѝ")
         return buildString {
             normalized.forEachIndexed { index, char ->
                 val mapped = overrides[char.lowercaseChar()] ?: cyrillic[char.lowercaseChar()]
                 append(
                     when {
                         mapped == null -> char.toString()
+
                         !char.isUpperCase() -> mapped
-                        normalized.getOrNull(index + 1)?.isUpperCase() == true -> mapped.uppercase()
+
+                        normalized.getOrNull(index + 1)?.isUpperCase() == true ||
+                            normalized.getOrNull(index - 1)?.isUpperCase() == true -> mapped.uppercase()
+
                         else -> mapped.replaceFirstChar(Char::uppercaseChar)
                     },
                 )

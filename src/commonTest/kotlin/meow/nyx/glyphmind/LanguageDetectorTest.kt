@@ -35,6 +35,27 @@ class LanguageDetectorTest {
     }
 
     @Test
+    fun shortSameScriptLinesRequireCorroboration() {
+        val text = "Au clair de la lune,\nMon ami Pierrot,\nPrête-moi ta plume\nPour écrire un mot."
+        assertEquals("fr", LanguageDetector.detect(text).language)
+        assertFalse(LanguageDetector.hasForeignPassage(text, "fr"))
+        assertFalse(LanguageDetector.hasForeignPassage(text.replace('\n', ' '), "fr"))
+        assertTrue(LanguageDetector.hasForeignPassage("Je garde cette chanson dans mon cœur\nI will remember you", "fr"))
+    }
+
+    @Test
+    fun supplementaryLettersKeepTheirSharesAndPythonFeatures() {
+        val shares = LanguageDetector.languageShare(listOf("Amazing grace how sweet the sound", "𠀀𠀁"))
+        assertEquals(28f / 30f, shares["en"])
+        assertEquals(2f / 30f, shares["unknown"])
+        assertEquals(mapOf("unknown" to 1f), LanguageDetector.languageShare(listOf("𠀀𠀁")))
+        val result = LanguageDetector.detect("𠮷野家")
+        assertEquals("ja", result.language)
+        assertEquals(0.594930f, result.confidence, 0.00001f)
+        assertEquals(emptyMap(), LanguageDetector.languageShare(listOf("😀🎵🧡𝄞")))
+    }
+
+    @Test
     fun detectsShortForeignScriptRuns() {
         for (passage in listOf("너를", "愛你", "ヤー")) {
             assertTrue(LanguageDetector.hasForeignPassage("How I wonder what you are $passage", "en"), passage)

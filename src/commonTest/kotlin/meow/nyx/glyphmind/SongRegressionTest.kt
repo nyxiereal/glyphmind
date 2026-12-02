@@ -180,4 +180,21 @@ class SongRegressionTest {
             )
             assertEquals(1, preparations)
         }
+
+    @Test
+    fun cyrillicCanonicalFormsAndUppercaseDigraphsMatch() =
+        runTest {
+            for ((language, text, expected) in listOf(
+                Triple("Macedonian", "Ѓурѓовден", "Gjurgjovden"),
+                Triple("Macedonian", "Г\u0301ург\u0301овден", "Gjurgjovden"),
+                Triple("Macedonian", "Ќе се вратам", "Kje se vratam"),
+                Triple("Macedonian", "К\u0301е се вратам", "Kje se vratam"),
+                Triple("Bulgarian", "Очите ѝ", "Ochite i"),
+                Triple("Bulgarian", "Очите и\u0300", "Ochite i"),
+                Triple("Russian", "МАРШ ПЛАЧ", "MARSH PLACH"),
+                Triple("Macedonian", "НОЌ", "NOKJ"),
+            )) {
+                assertEquals(expected, testRomanizer.romanize(text, text, setOf(language), false), text)
+            }
+        }
 }

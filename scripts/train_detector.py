@@ -2,7 +2,7 @@
 """Train a quantized character 1..5-gram classifier on pinned FLORES and Tatoeba training splits.
 
 The checksum-pinned test splits are evaluation-only. No lyrics are training data.
-Requires Python 3.11+ and NumPy 2.5.4; no network is used after the archive is cached.
+Requires Python with Unicode 16.0.0 and NumPy 2.5.4; no network is used after the archive is cached.
 """
 import argparse
 import base64
@@ -117,6 +117,7 @@ def evaluate(rows, weights):
     return result
 
 def main():
+    assert unicodedata.unidata_version == "16.0.0", "Need Unicode 16.0.0 to match the common Kotlin detector"
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--update-report', action='store_true', help='Evaluate the committed model without fitting it again')

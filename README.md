@@ -64,7 +64,7 @@ Packs are pinned to GitHub release tag `dict-v1`. They are downloaded separately
 
 ## Detector model and accuracy
 
-The bundled model uses hashed character 1-5 grams with 12,288 bins and signed 8-bit weights per language. Script checks narrow the candidates before scoring. The model loads lazily from generated common Kotlin data, without platform resource APIs. Confidence is an uncalibrated score margin with a 0.55 acceptance threshold, not a probability of correctness.
+The bundled model uses hashed character 1-5 grams with 12,288 bins and signed 8-bit weights per language. Script checks narrow the candidates before scoring. Shared Unicode 16 tables classify letters and marks and lowercase code points, including supplementary characters, consistently across JVM, Native and Python. The model loads lazily from generated common Kotlin data, without platform resource APIs. Confidence is an uncalibrated score margin with a 0.55 acceptance threshold, not a probability of correctness.
 
 Training combines FLORES-200 dev rows 1-800 with a committed, attributed Tatoeba snapshot. The Tatoeba split is selected by a stable text hash before training. FLORES devtest and Tatoeba test rows are excluded from fitting. All download URLs, source checksums, snapshot checksums and model checksums are committed. [NOTICE.md](NOTICE.md) records authors, transformations and license terms.
 
@@ -134,13 +134,14 @@ Each FLORES language has 1,012 held-out sentences. Small Tatoeba sample sizes fo
 
 ## Reproduce and test
 
-Use JDK 21, Python 3 and the pinned NumPy in `scripts/requirements.txt` for training. The normal Kotlin build uses the committed model and does not download corpora or packs. Tests that need dictionaries read `build/dict-packs/`.
+Use JDK 21, Python with Unicode 16.0.0 data, such as CPython 3.14, and the pinned NumPy in `scripts/requirements.txt` for training. The normal Kotlin build uses the committed model and does not download corpora or packs. Tests that need dictionaries read `build/dict-packs/`.
 
 ```sh
 ./gradlew buildDictionaryPacks
 python3 -m pip install -r scripts/requirements.txt
 ./gradlew trainDetector checkModelAccuracy
 python3 scripts/train_detector.py --update-report # Re-evaluate the committed model after inference changes.
+python3 scripts/generate_unicode.py --check
 ktlint --format 'src/**/*.kt' '*.kts'
 ./gradlew jvmTest compileTestKotlinIosArm64 compileTestKotlinIosSimulatorArm64 publishToMavenLocal
 ```

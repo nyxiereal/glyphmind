@@ -132,6 +132,7 @@ private val toneMarks = setOf('\u0e48', '\u0e49', '\u0e4a', '\u0e4b')
 private val otherSkip = setOf('\u0e4e', '\u0e4f')
 private val skipChars = toneMarks + otherSkip
 private val decomposedSaraAm = Regex("\u0e4d([\u0e48-\u0e4b]*)\u0e32")
+private val thaiRunRegex = Regex("[\u0e00-\u0e7f]+")
 
 private val topBottomVowels = setOf(SARA_I, SARA_II, SARA_UE, SARA_UEE, SARA_U, SARA_UU, MAI_HAN_AKAT, NIKHAHIT)
 
@@ -143,13 +144,13 @@ private val clusterLeaders = setOf('\u0e01', '\u0e02', '\u0e04', '\u0e15', '\u0e
 // A silent leading ho hip raises the tone class of these low-class sonorants.
 private val lowSonorantsAfterHo = setOf('\u0e07', '\u0e0d', '\u0e19', '\u0e21', '\u0e22', '\u0e23', '\u0e25', '\u0e27')
 
-private fun Char.isThai() = this in '\u0e00'..'\u0e7f'
-
 private fun StringBuilder.addSpace() {
     if (isNotEmpty() && last() != ' ') append(' ')
 }
 
-internal fun romanizeThai(input: String): String {
+internal fun romanizeThai(input: String): String = input.replace(thaiRunRegex) { romanizeThaiRun(it.value) }
+
+private fun romanizeThaiRun(input: String): String {
     val text = input.replace(decomposedSaraAm, "\u0e33$1")
     val n = text.length
     val out = StringBuilder(n * 2)
@@ -160,6 +161,12 @@ internal fun romanizeThai(input: String): String {
         var next = index
         while (next < n && (text[next] in skipChars || text[next] == MAITAIKHU)) next++
         return next
+    }
+
+    fun startsNextSyllable(index: Int): Boolean {
+        val next = text.getOrNull(afterMarks(index + 1))
+        return next in topBottomVowels || next == SARA_A || next == SARA_AA || next == SARA_AM ||
+            (text[index] in clusterLeaders && next in clusterSecond)
     }
 
     fun leadingVowelFallback(ch: Char): String =
@@ -173,13 +180,6 @@ internal fun romanizeThai(input: String): String {
 
     while (i < n) {
         val ch = text[i]
-
-        if (!ch.isThai()) {
-            out.append(ch)
-            joinNextSyllable = false
-            i++
-            continue
-        }
 
         if (ch in '\u0e50'..'\u0e59') {
             out.append('0' + (ch - '\u0e50'))
@@ -251,8 +251,9 @@ internal fun romanizeThai(input: String): String {
         i = afterMarks(i)
         var vowel = StringBuilder()
         var coda = ""
-        var hasVowel = false
+        var hasVowel = onsetCh == '\u0e24' || onsetCh == '\u0e26'
         var shortOpenVowel = false
+        if (hasVowel && text.getOrNull(i) == '\u0e45') i++
 
         if (hasLeadingVowel) {
             when {
@@ -289,9 +290,8 @@ internal fun romanizeThai(input: String): String {
                 i < n && text[i] == O_ANG -> {
                     vowel.append("oe")
                     i++
-                    if (i < n && text[i] == SARA_A) i++
-                    if (i < n && text[i] == YO_YAK && (i + 1 >= n || text[i + 1] !in initialConsonant)) {
-                        vowel = StringBuilder("oei")
+                    if (i < n && text[i] == SARA_A) {
+                        shortOpenVowel = true
                         i++
                     }
                 }
@@ -307,22 +307,17 @@ internal fun romanizeThai(input: String): String {
             }
 
             i = afterMarks(i)
-            // Ai-vowel syllables have no pronounced coda; a trailing yo yak can be silent.
             if (!shortOpenVowel && leadingCh != SARA_AI_MAIMUAN && leadingCh != SARA_AI_MAIMALAI &&
-                i < n && text[i] == YO_YAK
-            ) {
-                val peek = i + 1
-                if (peek >= n || !text[peek].isThai() || text[peek] in skipChars) i++
-            }
-
-            if (!shortOpenVowel && leadingCh != SARA_AI_MAIMUAN && leadingCh != SARA_AI_MAIMALAI &&
-                i < n && text[i] in finalConsonant
+                i < n && text[i] in finalConsonant && !startsNextSyllable(i)
             ) {
                 val nxt = text[i]
                 val after = i + 1
                 if (after < n && text[after] == THANTHAKHAT) {
                     i += 2
                 } else {
+                    if (nxt == YO_YAK && leadingCh == SARA_E && vowel.toString() == "e") {
+                        vowel = StringBuilder("oe")
+                    }
                     coda = finalConsonant.getValue(nxt)
                     i++
                     while (i < n && text[i] in skipChars) i++
@@ -352,6 +347,11 @@ internal fun romanizeThai(input: String): String {
                             vowel.append("ua")
                             hasVowel = true
                             i += 2
+                            if (i < n && text[i] == SARA_A) {
+                                shortOpenVowel = true
+                                i++
+                                break@loop
+                            }
                         } else {
                             vowel.append("a")
                             hasVowel = true
@@ -370,6 +370,8 @@ internal fun romanizeThai(input: String): String {
                         )
                         hasVowel = true
                         i++
+                        val carrier = afterMarks(i)
+                        if (nxt == SARA_UEE && text.getOrNull(carrier) == O_ANG) i = carrier + 1
                     }
 
                     nxt == NIKHAHIT -> {
@@ -418,7 +420,7 @@ internal fun romanizeThai(input: String): String {
                         val peek = i + 1
                         val isVowelNucleus =
                             peek >= n || text[peek] in finalConsonant ||
-                                text[peek] in skipChars || text[peek] == THANTHAKHAT || !text[peek].isThai()
+                                text[peek] in skipChars || text[peek] == THANTHAKHAT
                         if (isVowelNucleus) {
                             vowel.append("o")
                             hasVowel = true
@@ -438,12 +440,8 @@ internal fun romanizeThai(input: String): String {
                 val nxt = text[i]
                 val after = i + 1
                 val afterCh = if (after < n) text[after] else null
-                val startsNextSyllable =
-                    afterCh == MAI_HAN_AKAT || afterCh in topBottomVowels ||
-                        afterCh == SARA_A || afterCh == SARA_AA || afterCh == SARA_AM ||
-                        (nxt in clusterLeaders && afterCh in clusterSecond)
                 when {
-                    startsNextSyllable -> {}
+                    startsNextSyllable(i) -> {}
 
                     after < n && afterCh == THANTHAKHAT -> {
                         i += 2
@@ -469,5 +467,5 @@ internal fun romanizeThai(input: String): String {
         joinNextSyllable = shortOpenVowel && !hasLeadingVowel
     }
 
-    return out.toString().replace(Regex("\\s+"), " ").trim()
+    return out.toString().trim()
 }

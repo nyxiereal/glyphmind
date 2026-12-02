@@ -15,7 +15,12 @@ object LanguageDetector {
     private val model by lazy { Model(detectorData) }
 
     fun detect(text: String): Detection {
-        val counts = text.filter(Char::isLetter).groupingBy(::script).eachCount()
+        val counts =
+            codePoints(text)
+                .asSequence()
+                .filter(UnicodeData::isLetter)
+                .groupingBy(::script)
+                .eachCount()
         if (counts.values.sum() < 2) return Detection("unknown", 0f)
         val dominant = counts.maxBy { it.value }
         if ((counts["Kana"] ?: 0) > 0 && (counts["Kana"] ?: 0) + (counts["Han"] ?: 0) >= dominant.value) return Detection("ja", 0.99f)
@@ -53,10 +58,10 @@ object LanguageDetector {
     fun languageShare(lines: List<String>): Map<String, Float> {
         val counts = mutableMapOf<String, Long>()
         for (line in lines) {
-            val letters = line.count(Char::isLetter).toLong()
-            if (letters > 0) {
+            val letterCount = codePoints(line).count(UnicodeData::isLetter).toLong()
+            if (letterCount > 0) {
                 val language = detect(line).language
-                counts[language] = (counts[language] ?: 0L) + letters
+                counts[language] = (counts[language] ?: 0L) + letterCount
             }
         }
         val total = counts.values.sum()
@@ -76,52 +81,69 @@ object LanguageDetector {
             threshold: Float = CONFIDENCE_THRESHOLD,
             minimumLetters: Int = 3,
         ): Boolean {
-            if (passage.count(Char::isLetter) < minimumLetters) return false
+            if (codePoints(passage)
+                    .asSequence()
+                    .filter(UnicodeData::isLetter)
+                    .take(minimumLetters)
+                    .count() < minimumLetters
+            ) {
+                return false
+            }
             val result = detect(passage)
             return result.language != "unknown" && result.confidence >= threshold && canonicalLanguage(result.language) != target
         }
         if (foreign(text)) return true
-        if (text.lineSequence().any { foreign(it) }) return true
         val runs = mutableListOf<String>()
         var family: String? = null
-        val run = StringBuilder()
-        for (char in text) {
-            val next = if (char.isLetter()) script(char).let { if (it == "Kana") "Han" else it } else family
-            if (family != null && next != family) {
-                runs.add(run.toString())
-                run.clear()
+        var start = 0
+        var index = 0
+        for (point in codePoints(text)) {
+            if (UnicodeData.isLetter(point)) {
+                val next = script(point).let { if (it == "Kana") "Han" else it }
+                if (family != null && next != family) {
+                    runs.add(text.substring(start, index))
+                    start = index
+                }
+                family = next
             }
-            run.append(char)
-            family = next
+            index += if (point > 0xffff) 2 else 1
         }
-        runs.add(run.toString())
+        runs.add(text.substring(start))
         val targetGroup =
             model.labels.indices
                 .firstOrNull { canonicalLanguage(model.labels[it]) == target }
                 ?.let { model.groups[it] }
         if (runs.any { passage ->
-                val group = passage.firstOrNull(Char::isLetter)?.let(::script)?.let { if (it == "Kana") "Han" else it }
+                val group =
+                    codePoints(passage)
+                        .firstOrNull(UnicodeData::isLetter)
+                        ?.let(::script)
+                        ?.let { if (it == "Kana") "Han" else it }
                 foreign(passage, minimumLetters = if (targetGroup != null && group != targetGroup) 2 else 3)
             }
         ) {
             return true
         }
-        val words = text.split(Regex("\\s+|[,;.!?，。！？]")).filter { it.any(Char::isLetter) }
-        // A single short window can confidently misclassify a monolingual refrain.
-        val windows =
-            words.windowed(3).map { passage ->
-                detect(passage.joinToString(" "))
-                    .takeIf {
-                        it.language != "unknown" && it.confidence >= 0.95f && canonicalLanguage(it.language) != target
-                    }?.language
+
+        fun corroborated(passage: String): Boolean {
+            val words = passage.split(Regex("\\s+|[,;.!?，。！？]")).filter { codePoints(it).any(UnicodeData::isLetter) }
+            // Same-script lines and windows both need evidence beyond one short phrase.
+            val windows =
+                words.windowed(3).map { words ->
+                    detect(words.joinToString(" "))
+                        .takeIf {
+                            it.language != "unknown" && it.confidence >= 0.95f && canonicalLanguage(it.language) != target
+                        }?.language
+                }
+            return windows.zipWithNext().withIndex().any { (index, pair) ->
+                val (first, second) = pair
+                if (first == null || first != second) return@any false
+                val surrounding = words.subList((index - 1).coerceAtLeast(0), (index + 5).coerceAtMost(words.size)).joinToString(" ")
+                val expanded = detect(surrounding)
+                expanded.language == first && expanded.confidence >= 0.95f
             }
-        return windows.zipWithNext().withIndex().any { (index, pair) ->
-            val (first, second) = pair
-            if (first == null || first != second) return@any false
-            val surrounding = words.subList((index - 1).coerceAtLeast(0), (index + 5).coerceAtMost(words.size)).joinToString(" ")
-            val expanded = detect(surrounding)
-            expanded.language == first && expanded.confidence >= 0.95f
         }
+        return corroborated(text) || ('\n' in text && text.lineSequence().any(::corroborated))
     }
 
     private fun canonicalLanguage(code: String): String =
@@ -137,24 +159,20 @@ object LanguageDetector {
         val normalized =
             buildString {
                 append(' ')
-                for (char in text) {
-                    if (char.isLetter() ||
-                        char.category == CharCategory.NON_SPACING_MARK ||
-                        char.category == CharCategory.COMBINING_SPACING_MARK ||
-                        char.category == CharCategory.ENCLOSING_MARK
-                    ) {
-                        append(char.lowercase())
+                for (point in codePoints(text)) {
+                    if (UnicodeData.isLetter(point) || UnicodeData.isMark(point)) {
+                        append(UnicodeData.lowercase(point))
                     } else if (last() != ' ') {
                         append(' ')
                     }
                 }
-                if (last() != ' ') append(' ')
-            }
-        val result = ArrayList<Int>(normalized.length * 5)
+                if (length == 1 || last() != ' ') append(' ')
+            }.let(::codePoints)
+        val result = ArrayList<Int>(normalized.size * 5)
         for (i in normalized.indices) {
             var hash = 2166136261u.toInt()
-            for (j in i until minOf(i + 5, normalized.length)) {
-                hash = (hash xor normalized[j].code) * 16777619
+            for (j in i until minOf(i + 5, normalized.size)) {
+                hash = (hash xor normalized[j]) * 16777619
                 result.add((hash.toUInt() % model.width.toUInt()).toInt())
             }
         }
@@ -185,8 +203,33 @@ object LanguageDetector {
         }
     }
 
-    private fun script(char: Char): String =
-        when (char.code) {
+    private fun firstCodePoint(
+        text: String,
+        index: Int = 0,
+    ): Int {
+        val first = text[index]
+        val second = text.getOrNull(index + 1)
+        return if (first.isHighSurrogate() && second != null && second.isLowSurrogate()) {
+            0x10000 + ((first.code - 0xd800) shl 10) + second.code - 0xdc00
+        } else {
+            first.code
+        }
+    }
+
+    private fun codePoints(text: String): IntArray {
+        val result = IntArray(text.length)
+        var index = 0
+        var size = 0
+        while (index < text.length) {
+            val point = firstCodePoint(text, index)
+            result[size++] = point
+            index += if (point > 0xffff) 2 else 1
+        }
+        return if (size == result.size) result else result.copyOf(size)
+    }
+
+    private fun script(codePoint: Int): String =
+        when (codePoint) {
             in 0x3040..0x30ff, in 0xff66..0xff9d -> "Kana"
             in 0x3400..0x9fff, in 0xf900..0xfaff -> "Han"
             in 0xac00..0xd7a3, in 0x1100..0x11ff -> "Hang"

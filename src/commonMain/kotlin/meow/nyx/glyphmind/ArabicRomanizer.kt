@@ -470,7 +470,6 @@ private val nonPrefixedExceptions =
         "كثير",
         "كثيرة",
     )
-private val multiSpaceRegex = Regex(" {2,}")
 private val tatweelRegex = Regex("[\u0640]")
 private val decomposedHamzaRegex = Regex("([اوي])([\u064b-\u0652\u0670]*)([\u0653-\u0655])")
 
@@ -539,10 +538,7 @@ internal fun romanizeArabic(text: String): String {
         }
     }
 
-    return result
-        .toString()
-        .replace(multiSpaceRegex, " ")
-        .trim()
+    return result.toString()
 }
 
 private fun romanizeArabicWord(
@@ -745,6 +741,10 @@ private fun romanizeVoweledWord(
                             }
                         }
 
+                        ch == 'أ' || ch == 'إ' -> {
+                            "'"
+                        }
+
                         else -> {
                             when (prevVowelMark) {
                                 '\u064b' -> ""
@@ -767,6 +767,7 @@ private fun romanizeVoweledWord(
 
                 'و' -> {
                     when {
+                        vowelMark != null || hasShadda -> "w"
                         i == 0 || prev.isArabicVowelOrAlif() -> "w"
                         prevVowelMark == '\u064f' -> "u"
                         prevVowelMark == '\u064e' -> "w"
@@ -788,7 +789,7 @@ private fun romanizeVoweledWord(
                 }
 
                 'ة' -> {
-                    if (hasNextWord) "t" else "h"
+                    if (hasNextWord || vowelMark != null) "t" else "h"
                 }
 
                 'ء', 'ؤ', 'ئ' -> {
