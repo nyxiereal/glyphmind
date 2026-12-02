@@ -12,10 +12,10 @@ internal fun MandarinTable.romanize(text: String): String {
             continue
         }
         var end = index + 1
-        if (char in '\u4e00'..'\u9fa5') {
+        if (char.isMandarinCharacter()) {
             var phrase: String? = null
             for (length in minOf(this.maxPhraseLength, text.length - index) downTo 2) {
-                phrase = this.phrases[text.substring(index, index + length)]
+                phrase = phraseReading(text.substring(index, index + length))
                 if (phrase != null) {
                     end = index + length
                     break
@@ -24,15 +24,9 @@ internal fun MandarinTable.romanize(text: String): String {
             tokens += phrase ?: this.characters[char.code] ?: char.toString()
         } else {
             if (char.isPinyinWordChar()) {
-                while (end < text.length && text[end] !in '\u4e00'..'\u9fa5' && text[end].isPinyinWordChar()) end++
+                while (end < text.length && !text[end].isMandarinCharacter() && text[end].isPinyinWordChar()) end++
             }
-            val token = text.substring(index, end)
-            tokens +=
-                if (token.any { it.code > 127 }) {
-                    token.map { this.characters[it.code] ?: it.toString() }.joinToString(" ")
-                } else {
-                    token
-                }
+            tokens += text.substring(index, end)
         }
         index = end
     }
@@ -43,7 +37,36 @@ internal fun MandarinTable.romanize(text: String): String {
         .replace(Regex("([，。！？,.!?;:])\\s+"), "$1")
 }
 
-private fun Char.isPinyinWordChar() = isDigit() || isLowerCase() || isUpperCase() || this == '\''
+private fun Char.isMandarinCharacter() =
+    this == '〇' || this in '\u3400'..'\u4dbf' || this in '\u4e00'..'\u9fff' || this in '\uf900'..'\ufaff'
+
+private fun Char.isPinyinWordChar() =
+    isLetterOrDigit() || this == '\'' || isHighSurrogate() || isLowSurrogate() ||
+        category == CharCategory.NON_SPACING_MARK || category == CharCategory.COMBINING_SPACING_MARK ||
+        category == CharCategory.ENCLOSING_MARK
+
+private fun MandarinTable.phraseReading(phrase: String): String? {
+    phrases[phrase]?.let { return it }
+    val simplified =
+        phrase
+            .map { char ->
+                when (char) {
+                    '樂' -> '乐'
+                    '慶' -> '庆'
+                    '銀' -> '银'
+                    '乾' -> '干'
+                    else -> char
+                }
+            }.joinToString("")
+    if (simplified == phrase) return null
+    val reading = phrases[simplified] ?: return null
+    // 乾 aliases the dry reading of 干, while qián and 幹 readings stay distinct.
+    if ('乾' in phrase) {
+        val syllables = reading.split(' ')
+        if (phrase.indices.any { phrase[it] == '乾' && syllables[it] != "gān" }) return null
+    }
+    return reading
+}
 
 internal class MandarinTable(
     data: ByteArray,

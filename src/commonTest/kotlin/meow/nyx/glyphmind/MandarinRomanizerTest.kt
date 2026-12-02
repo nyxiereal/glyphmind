@@ -32,12 +32,13 @@ class MandarinRomanizerTest {
                     testRomanizer.romanizeWords("你好世界", "你好世界", words, setOf("Chinese"), false),
                 )
 
-            assertEquals(listOf(words[0].copy(text = "nǐ hǎo "), words[1].copy(text = "shì jiè")), result.second)
+            assertEquals("nǐ hǎo shì jiè", result.first)
+            assertEquals(listOf(words[0].copy(text = "nǐ hǎo"), words[1].copy(text = "shì jiè")), result.second)
         }
 
     @Test
-    fun preservesDesktopPinyin040Output() {
-        // Regression oracle from the PinyinHelper wrapper.
+    fun preservesPinyinReadingsWithTraditionalPhraseAndUnicodeCorrections() {
+        // PinyinHelper fixtures with corrected traditional readings and intact foreign text.
         val corpus =
             listOf(
                 "" to "",
@@ -65,10 +66,10 @@ class MandarinRomanizerTest {
                 "Hello世界123!你好,world." to "Hello shì jiè 123!nǐ hǎo,world.",
                 "hello-world don't C++ foo_bar" to "hello - world don't C + + foo _ bar",
                 "你好（世界）《音乐》；再见：好？" to "nǐ hǎo （ shì jiè ） 《 yīn yuè 》 ； zài jiàn ： hǎo？",
-                "繁體中文 臺灣 重慶 銀行 音樂" to "fán tǐ zhōng wén tái wān zhòng qìng yín xíng yīn lè",
-                "乾坤 乾燥 頭髮 發現" to "qián kūn qián zào tóu fà fā xiàn",
-                "㐀〇鿿\ud840\udc00\ud83d\ude00" to "qiū líng 鿿 \ud840 \udc00 \ud83d \ude00",
-                "かなカナ 한글 café Привет" to "か な カ ナ 한 글 c a f é П р и в е т",
+                "繁體中文 臺灣 重慶 銀行 音樂" to "fán tǐ zhōng wén tái wān chóng qìng yín háng yīn yuè",
+                "乾坤 乾燥 頭髮 發現" to "qián kūn gān zào tóu fà fā xiàn",
+                "㐀〇鿿\ud840\udc00\ud83d\ude00" to "qiū líng 鿿 \ud840\udc00\ud83d\ude00",
+                "かなカナ 한글 café Привет" to "かなカナ 한글 café Привет",
                 "中文\u0009歌词" to "zhōng wén gē cí",
                 " A  B " to "A B",
                 "你好 世界" to "nǐ hǎo   shì jiè",

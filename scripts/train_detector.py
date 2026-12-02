@@ -47,7 +47,7 @@ LABELS = sorted(LANGUAGES)
 
 def script(c):
     n = ord(c)
-    if 0x3040 <= n <= 0x30ff: return "Kana"
+    if 0x3040 <= n <= 0x30ff or 0xff66 <= n <= 0xff9d: return "Kana"
     if 0x3400 <= n <= 0x9fff or 0xf900 <= n <= 0xfaff: return "Han"
     if 0xac00 <= n <= 0xd7a3 or 0x1100 <= n <= 0x11ff: return "Hang"
     if 0x0400 <= n <= 0x052f: return "Cyrl"
@@ -91,7 +91,14 @@ def detect(text, weights):
     ranking = sorted(range(len(candidates)), key=lambda i: (-int(scores[i]), i))
     margin = float(scores[ranking[0]] - scores[ranking[1]]) / SCALE / math.sqrt(len(f))
     confidence = 1 - math.exp(-margin / 0.25)
-    return (LABELS[candidates[ranking[0]]] if confidence >= THRESHOLD else "unknown"), confidence
+    language = LABELS[candidates[ranking[0]]]
+    if confidence >= THRESHOLD: return language, confidence
+    if language.startswith('zh-'):
+        other = next(i for i in ranking if not LABELS[candidates[i]].startswith('zh-'))
+        margin = float(scores[ranking[0]] - scores[other]) / SCALE / math.sqrt(len(f))
+        chinese_confidence = 1 - math.exp(-margin / 0.25)
+        if chinese_confidence >= THRESHOLD: return 'zh', chinese_confidence
+    return 'unknown', confidence
 
 def corpus():
     archive = ROOT / 'build/upstream/flores200.tar.gz'
@@ -110,7 +117,10 @@ def evaluate(rows, weights):
     return result
 
 def main():
-    parser = argparse.ArgumentParser(); parser.add_argument('--check', action='store_true'); args = parser.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true')
+    parser.add_argument('--update-report', action='store_true', help='Evaluate the committed model without fitting it again')
+    args = parser.parse_args()
     data = corpus()
     out = ROOT / 'data'; out.mkdir(exist_ok=True)
     snapshot = (out / 'tatoeba-2026-11-14.tsv.gz').read_bytes()
@@ -120,7 +130,7 @@ def main():
         code, split, sid, owner, text = row.split('\t', 4)
         tatoeba[split][code].append(text)
 
-    if not args.check:
+    if not (args.check or args.update_report):
         counts = np.full((len(LABELS), WIDTH), 0.25, dtype=np.float64)
         for i,code in enumerate(LABELS):
             for line in data['dev'][code][:800] + tatoeba['train'][code]:

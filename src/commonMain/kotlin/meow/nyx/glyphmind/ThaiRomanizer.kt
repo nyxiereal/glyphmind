@@ -6,7 +6,7 @@
 
 package meow.nyx.glyphmind
 
-/** Spelling rules cannot resolve silent letters in some Thai words without a pronunciation dictionary. */
+/** Spelling rules approximate syllable boundaries and silent letters without a pronunciation dictionary. */
 
 private val initialConsonant =
     mapOf(
@@ -131,6 +131,7 @@ private val leadingVowels = setOf(SARA_E, SARA_AE, SARA_O, SARA_AI_MAIMUAN, SARA
 private val toneMarks = setOf('\u0e48', '\u0e49', '\u0e4a', '\u0e4b')
 private val otherSkip = setOf('\u0e4e', '\u0e4f')
 private val skipChars = toneMarks + otherSkip
+private val decomposedSaraAm = Regex("\u0e4d([\u0e48-\u0e4b]*)\u0e32")
 
 private val topBottomVowels = setOf(SARA_I, SARA_II, SARA_UE, SARA_UEE, SARA_U, SARA_UU, MAI_HAN_AKAT, NIKHAHIT)
 
@@ -148,10 +149,18 @@ private fun StringBuilder.addSpace() {
     if (isNotEmpty() && last() != ' ') append(' ')
 }
 
-internal fun romanizeThai(text: String): String {
+internal fun romanizeThai(input: String): String {
+    val text = input.replace(decomposedSaraAm, "\u0e33$1")
     val n = text.length
     val out = StringBuilder(n * 2)
     var i = 0
+    var joinNextSyllable = false
+
+    fun afterMarks(index: Int): Int {
+        var next = index
+        while (next < n && (text[next] in skipChars || text[next] == MAITAIKHU)) next++
+        return next
+    }
 
     fun leadingVowelFallback(ch: Char): String =
         when (ch) {
@@ -167,6 +176,7 @@ internal fun romanizeThai(text: String): String {
 
         if (!ch.isThai()) {
             out.append(ch)
+            joinNextSyllable = false
             i++
             continue
         }
@@ -189,7 +199,8 @@ internal fun romanizeThai(text: String): String {
             continue
         }
 
-        out.addSpace()
+        if (!joinNextSyllable) out.addSpace()
+        joinNextSyllable = false
 
         val hasLeadingVowel = ch in leadingVowels
         val leadingCh = if (hasLeadingVowel) ch else null
@@ -237,16 +248,19 @@ internal fun romanizeThai(text: String): String {
             }
         }
 
+        i = afterMarks(i)
         var vowel = StringBuilder()
         var coda = ""
         var hasVowel = false
+        var shortOpenVowel = false
 
         if (hasLeadingVowel) {
             when {
                 i < n && text[i] == SARA_AA -> {
                     if (leadingCh == SARA_E) {
-                        vowel.append("ao")
-                        i++
+                        shortOpenVowel = i + 1 < n && text[i + 1] == SARA_A
+                        vowel.append(if (shortOpenVowel) "o" else "ao")
+                        i += if (shortOpenVowel) 2 else 1
                     } else {
                         vowel.append(leadingVowelFallback(leadingCh!!))
                     }
@@ -254,6 +268,7 @@ internal fun romanizeThai(text: String): String {
 
                 i < n && text[i] == SARA_A -> {
                     vowel.append(leadingVowelFallback(leadingCh!!))
+                    shortOpenVowel = true
                     i++
                 }
 
@@ -266,9 +281,9 @@ internal fun romanizeThai(text: String): String {
                     if (j < n && text[j] == O_ANG) i = j + 1
                 }
 
-                i < n && text[i] == SARA_II && i + 1 < n && text[i + 1] == YO_YAK -> {
+                i < n && text[i] == SARA_II && text.getOrNull(afterMarks(i + 1)) == YO_YAK -> {
                     vowel.append("ia")
-                    i += 2
+                    i = afterMarks(i + 1) + 1
                 }
 
                 i < n && text[i] == O_ANG -> {
@@ -291,15 +306,16 @@ internal fun romanizeThai(text: String): String {
                 }
             }
 
+            i = afterMarks(i)
             // Ai-vowel syllables have no pronounced coda; a trailing yo yak can be silent.
-            if (leadingCh != SARA_AI_MAIMUAN && leadingCh != SARA_AI_MAIMALAI &&
+            if (!shortOpenVowel && leadingCh != SARA_AI_MAIMUAN && leadingCh != SARA_AI_MAIMALAI &&
                 i < n && text[i] == YO_YAK
             ) {
                 val peek = i + 1
                 if (peek >= n || !text[peek].isThai() || text[peek] in skipChars) i++
             }
 
-            if (leadingCh != SARA_AI_MAIMUAN && leadingCh != SARA_AI_MAIMALAI &&
+            if (!shortOpenVowel && leadingCh != SARA_AI_MAIMUAN && leadingCh != SARA_AI_MAIMALAI &&
                 i < n && text[i] in finalConsonant
             ) {
                 val nxt = text[i]
@@ -324,6 +340,7 @@ internal fun romanizeThai(text: String): String {
                     nxt == SARA_A -> {
                         vowel.append("a")
                         hasVowel = true
+                        shortOpenVowel = true
                         i++
                         break@loop
                     }
@@ -417,7 +434,7 @@ internal fun romanizeThai(text: String): String {
             }
 
             // A consonant carrying a vowel sign starts the next syllable rather than closing this one.
-            if (i < n && text[i] in finalConsonant) {
+            if (!shortOpenVowel && i < n && text[i] in finalConsonant) {
                 val nxt = text[i]
                 val after = i + 1
                 val afterCh = if (after < n) text[after] else null
@@ -448,6 +465,8 @@ internal fun romanizeThai(text: String): String {
         }
 
         out.append(onset).append(vowel).append(coda)
+        // shortcut: join explicit minor -a syllables; lexical word boundaries need a dictionary.
+        joinNextSyllable = shortOpenVowel && !hasLeadingVowel
     }
 
     return out.toString().replace(Regex("\\s+"), " ").trim()

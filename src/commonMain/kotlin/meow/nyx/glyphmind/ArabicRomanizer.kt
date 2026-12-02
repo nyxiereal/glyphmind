@@ -471,15 +471,16 @@ private val nonPrefixedExceptions =
         "كثيرة",
     )
 private val multiSpaceRegex = Regex(" {2,}")
-private val spaceBeforePunctRegex = Regex("\\s+([,.!?;:])")
-private val punctFollowedByAlnumRegex = Regex("([,.!?;:])(?=[a-zA-Z0-9])")
 private val tatweelRegex = Regex("[\u0640]")
+private val decomposedHamzaRegex = Regex("([اوي])([\u064b-\u0652\u0670]*)([\u0653-\u0655])")
 
 private fun Char?.isArabicVowelOrAlif(): Boolean = this != null && this in "اأإآٱ "
 
 private fun Char?.isConsonant(): Boolean = this != null && this in consonantRoman
 
-private fun isArabicChar(c: Char): Boolean = c in '\u0600'..'\u06ff' || c in '\u0750'..'\u077f' || c in '\u08a0'..'\u08ff'
+private fun isArabicChar(c: Char): Boolean =
+    (c in '\u0600'..'\u06ff' || c in '\u0750'..'\u077f' || c in '\u08a0'..'\u08ff') &&
+        (c.isLetter() || c.category == CharCategory.NON_SPACING_MARK)
 
 internal fun romanizeArabic(text: String): String {
     if (text.isBlank()) return text
@@ -487,7 +488,18 @@ internal fun romanizeArabic(text: String): String {
     val normalized =
         text
             .replace(tatweelRegex, "")
-            .map { arabicIndicDigits[it] ?: it }
+            .replace(decomposedHamzaRegex) { match ->
+                val composed =
+                    when (match.groupValues[1] + match.groupValues[3]) {
+                        "ا\u0653" -> "آ"
+                        "ا\u0654" -> "أ"
+                        "ا\u0655" -> "إ"
+                        "و\u0654" -> "ؤ"
+                        "ي\u0654" -> "ئ"
+                        else -> return@replace match.value
+                    }
+                composed + match.groupValues[2]
+            }.map { arabicIndicDigits[it] ?: it }
             .joinToString("")
 
     val tokens = mutableListOf<String>()
@@ -530,8 +542,6 @@ internal fun romanizeArabic(text: String): String {
     return result
         .toString()
         .replace(multiSpaceRegex, " ")
-        .replace(spaceBeforePunctRegex, "$1")
-        .replace(punctFollowedByAlnumRegex, "$1 ")
         .trim()
 }
 
@@ -546,13 +556,18 @@ private fun romanizeArabicWord(
     if (depth >= MAX_PREFIX_DEPTH) return romanizeArabicWordBase(cleanWord, hasNextWord)
     val unvoweled = cleanWord.filter { it !in '\u064b'..'\u0652' && it != '\u0670' }
 
-    if (unvoweled == "الله") return "allah"
+    if (cleanWord == "الله") return "allah"
 
     commonWords[unvoweled]?.let { if (cleanWord == unvoweled) return it }
 
     checkArticleAndPrepositions(cleanWord)?.let { (prefixRom, remainder) ->
         val remainderRom = if (remainder.isNotEmpty()) romanizeArabicWord(remainder, hasNextWord, depth + 1) else ""
         return prefixRom + remainderRom
+    }
+
+    // Written vowels take precedence over guessed prefixes and dictionary readings.
+    if (cleanWord.any { it in vowelMarkSet || it == '\u0652' }) {
+        return romanizeArabicWordBase(cleanWord, hasNextWord)
     }
 
     checkSinglePrepositionPrefix(cleanWord, hasNextWord, depth)?.let { return it }

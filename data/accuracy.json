@@ -274,12 +274,12 @@
     "zh-Hans": {
       "n": 1012,
       "correct": 949,
-      "unknown": 46
+      "unknown": 6
     },
     "zh-Hant": {
       "n": 1012,
       "correct": 945,
-      "unknown": 43
+      "unknown": 8
     }
   },
   "tatoeba_sha256": "1215f0be4c38c74d6d89c6b90831edde9ea0f4ec9d224ba243479d145c4b2e65",
@@ -552,12 +552,12 @@
     "zh-Hans": {
       "n": 265,
       "correct": 209,
-      "unknown": 38
+      "unknown": 1
     },
     "zh-Hant": {
       "n": 287,
       "correct": 221,
-      "unknown": 40
+      "unknown": 5
     }
   },
   "accuracy": 0.9603485447358965,

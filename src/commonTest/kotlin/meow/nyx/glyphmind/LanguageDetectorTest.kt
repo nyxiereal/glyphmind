@@ -26,6 +26,35 @@ class LanguageDetectorTest {
     }
 
     @Test
+    fun monolingualSongsDoNotAcquireForeignPassagesFromOneShortWindow() {
+        for (text in listOf("Like a diamond in the sky", "My Bonnie lies over the ocean")) {
+            assertFalse(LanguageDetector.hasForeignPassage(text, "en"), text)
+        }
+        assertFalse(LanguageDetector.hasForeignPassage("Ще не вмерла України і слава, і воля", "uk"))
+        assertTrue(LanguageDetector.hasForeignPassage("Je garde cette chanson dans mon cœur\nI will remember you", "fr"))
+    }
+
+    @Test
+    fun detectsShortForeignScriptRuns() {
+        for (passage in listOf("너를", "愛你", "ヤー")) {
+            assertTrue(LanguageDetector.hasForeignPassage("How I wonder what you are $passage", "en"), passage)
+        }
+    }
+
+    @Test
+    fun uppercaseTurkishAndHalfwidthKanaFollowTheirTrainingScripts() {
+        assertEquals("tr", LanguageDetector.detect("O SINAVI GEÇTİ Mİ?").language)
+        assertEquals("ja", LanguageDetector.detect("ｻｸﾗ ｻｸﾗ").language)
+    }
+
+    @Test
+    fun sharedChineseCharactersCanIdentifyTheLanguageWithoutAWritingSystem() {
+        assertEquals("zh", LanguageDetector.detect("你好").language)
+        assertEquals("zh", LanguageDetector.detect("你好世界").language)
+        assertEquals("zh", LanguageDetector.detect("好一朵美丽的茉莉花 芬芳美丽满枝桠").language)
+    }
+
+    @Test
     fun sharesCountLettersAndPreserveLineOrder() {
         val lines = listOf("あいうえお", "가나다", "123")
         assertEquals(listOf("ja", "ko", "unknown"), LanguageDetector.detectLines(lines).map { it.language })

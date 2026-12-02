@@ -43,13 +43,15 @@ val lines = LanguageDetector.detectLines(listOf("君のことが好き", "I will
 val shares = LanguageDetector.languageShare(listOf("君のことが好き", "I will remember you"))
 ```
 
-`Detection` contains a BCP-47 `language` and a `Float` confidence score. `detectLines` preserves order and returns `unknown` for punctuation, empty or uncertain lines. `languageShare` weights each line's decision by letter count, retains uncertain letters under `unknown`, and ignores lines without letters. There is no default language. `hasForeignPassage(text, targetLanguage)` supports translation decisions by checking whole lines, script runs and overlapping three-word passages. It treats regional tags as the same base language. Three-word windows require a 0.95 margin score to reduce false positives between related languages.
+`Detection` contains a BCP-47 `language` and a `Float` confidence score. It can return `zh` when Chinese is clear but its writing system is uncertain. `detectLines` preserves order and returns `unknown` for punctuation, empty or uncertain lines. `languageShare` weights each line's decision by letter count, retains uncertain letters under `unknown`, and ignores lines without letters. There is no default language. `hasForeignPassage(text, targetLanguage)` checks whole lines, script runs and overlapping three-word passages. It treats regional tags as the same base language. Same-script windows require adjacent agreement and a 0.95 margin score that survives surrounding context; distinct foreign scripts can use two-letter passages.
 
 `LyricsRomanizer()` works without storage. It keeps kanji and Mandarin unchanged until their packs are available and still converts kana and the bundled scripts. `requiredDictionaries` lets a host inspect download needs. Downloads run only through the supplied suspend function; bound response size to the pack's `size`, honor cancellation and apply HTTP timeouts. Preparation throws on failed installs so the host can report or retry the failure while retaining fallback text. Construct one long-lived romanizer per application storage directory.
 
 `romanizeWords` accepts Glyphmind `WordTimestamp` values and preserves their timing and flags. `alignRomanizationAnchors`, `romanizeIsolatedWord`, `romanizeKana`, `romanizeJapanese`, `romanizeMandarin`, `stripAccents` and `isPurelyLatinScript` expose the ported behavior. The enabled-language names match Metrolist's settings: Japanese, Chinese, Korean, Arabic, Hindi, Punjabi, Thai, Russian, Ukrainian, Serbian, Bulgarian, Belarusian, Kyrgyz and Macedonian. Unknown setting names enable no additional conversion.
 
-Kana, Hangul, Arabic, Thai, Devanagari, Gurmukhi and Cyrillic retain the Metrolist rules. Japanese uses a Kotlin port of Kuromoji NORMAL-mode Viterbi tokenization. Confident Han-only line detection can override the song-level Japanese/Chinese heuristic; short and uncertain lines retain that context. Mandarin deliberately preserves the old JVM phrase selection, tone marks, punctuation, BMP coverage and surrogate behavior. These readings now apply on iOS too.
+Mixed-script lines convert each enabled script. Kana width and voicing, modern decomposed Hangul, Arabic hamza and common decomposed Cyrillic letters receive equivalent readings. Indic vowel signs replace inherent vowels, and Korean handles liaison, liquid/nasal assimilation and palatalization. Cyrillic uses the selected language's mappings. One enabled Cyrillic language selects it explicitly; with several enabled, `cyrillicByLine` chooses line or song detection, with Russian as the fallback when enabled.
+
+Japanese uses a Kotlin port of Kuromoji NORMAL-mode Viterbi tokenization. Confident Han-only passage detection can override the song-level Japanese/Chinese heuristic; single characters and uncertain passages retain that context. Mandarin uses the pinned phrase readings with traditional-character corrections and preserves foreign words and supplementary characters. Dictionary and pronunciation ambiguities still apply. [Song review and remaining limits](docs/song-review.md) records the regression coverage.
 
 ## Dictionary packs
 
@@ -66,7 +68,7 @@ The bundled model uses hashed character 1-5 grams with 12,288 bins and signed 8-
 
 Training combines FLORES-200 dev rows 1-800 with a committed, attributed Tatoeba snapshot. The Tatoeba split is selected by a stable text hash before training. FLORES devtest and Tatoeba test rows are excluded from fitting. All download URLs, source checksums, snapshot checksums and model checksums are committed. [NOTICE.md](NOTICE.md) records authors, transformations and license terms.
 
-The binary model is **676,406 bytes**. Its Base64 representation is under 1 MB too. Measured top-1 accuracy, counting unknown as incorrect, is **96.03%** on FLORES devtest and **91.90%** on the held-out Tatoeba sample. These are sentence benchmarks, not measured lyric accuracy.
+The binary model is **676,406 bytes**. Its Base64 representation is under 1 MB too. Measured exact-tag accuracy, counting unknown and script-unspecified `zh` as incorrect, is **96.03%** on FLORES devtest and **91.90%** on the held-out Tatoeba sample. These are sentence benchmarks, not measured lyric accuracy.
 
 Short words, names, code-switching, Bosnian/Croatian, Indonesian/Malay and Scandinavian languages are harder. Latin Serbian and Arabic-script Malay are not separately trained classes. Chinese text shared by both writing systems may be unknown or receive either Chinese tag. Hindi in Latin script is not a trained class. Do not treat a confident score as a semantic guarantee or use unknown as English. Applications should keep manual translation available.
 
@@ -125,8 +127,8 @@ Short words, names, code-switching, Bosnian/Croatian, Indonesian/Malay and Scand
 | uk | 100.0% | 0.0% | 500 | 95.2% | 2.2% |
 | ur | 100.0% | 0.0% | 285 | 99.6% | 0.4% |
 | vi | 100.0% | 0.0% | 500 | 99.8% | 0.2% |
-| zh-Hans | 93.8% | 4.5% | 265 | 78.9% | 14.3% |
-| zh-Hant | 93.4% | 4.2% | 287 | 77.0% | 13.9% |
+| zh-Hans | 93.8% | 0.6% | 265 | 78.9% | 0.4% |
+| zh-Hant | 93.4% | 0.8% | 287 | 77.0% | 1.7% |
 
 Each FLORES language has 1,012 held-out sentences. Small Tatoeba sample sizes for some scripts make their percentages less informative. `data/accuracy.json` records exact counts. `commonTest` checks an accuracy floor on the committed held-out subset and covers empty input, script routing and letter-weighted shares.
 
@@ -138,6 +140,7 @@ Use JDK 21, Python 3 and the pinned NumPy in `scripts/requirements.txt` for trai
 ./gradlew buildDictionaryPacks
 python3 -m pip install -r scripts/requirements.txt
 ./gradlew trainDetector checkModelAccuracy
+python3 scripts/train_detector.py --update-report # Re-evaluate the committed model after inference changes.
 ktlint --format 'src/**/*.kt' '*.kts'
 ./gradlew jvmTest compileTestKotlinIosArm64 compileTestKotlinIosSimulatorArm64 publishToMavenLocal
 ```

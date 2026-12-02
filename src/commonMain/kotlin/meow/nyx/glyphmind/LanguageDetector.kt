@@ -30,9 +30,21 @@ object LanguageDetector {
                     for (feature in features) score += model.weights[index * model.width + feature]
                     index to score
                 }.sortedByDescending { it.second }
-        val margin = (scores[0].second - scores[1].second).toDouble() / 8 / sqrt(features.size.toDouble())
-        val confidence = (1 - exp(-margin / 0.25)).toFloat()
-        return Detection(if (confidence >= CONFIDENCE_THRESHOLD) model.labels[scores.first().first] else "unknown", confidence)
+
+        fun confidence(runnerUp: Long): Float {
+            val margin = (scores[0].second - runnerUp).toDouble() / 8 / sqrt(features.size.toDouble())
+            return (1 - exp(-margin / 0.25)).toFloat()
+        }
+        val language = model.labels[scores.first().first]
+        val confidence = confidence(scores[1].second)
+        if (confidence >= CONFIDENCE_THRESHOLD) return Detection(language, confidence)
+        // Shared Chinese characters can identify the language without identifying its writing system.
+        if (language.startsWith("zh-")) {
+            val other = scores.first { !model.labels[it.first].startsWith("zh-") }
+            val chineseConfidence = confidence(other.second)
+            if (chineseConfidence >= CONFIDENCE_THRESHOLD) return Detection("zh", chineseConfidence)
+        }
+        return Detection("unknown", confidence)
     }
 
     fun detectLines(lines: List<String>): List<Detection> = lines.map(::detect)
@@ -62,12 +74,14 @@ object LanguageDetector {
         fun foreign(
             passage: String,
             threshold: Float = CONFIDENCE_THRESHOLD,
+            minimumLetters: Int = 3,
         ): Boolean {
-            if (passage.count(Char::isLetter) < 3) return false
+            if (passage.count(Char::isLetter) < minimumLetters) return false
             val result = detect(passage)
             return result.language != "unknown" && result.confidence >= threshold && canonicalLanguage(result.language) != target
         }
         if (foreign(text)) return true
+        if (text.lineSequence().any { foreign(it) }) return true
         val runs = mutableListOf<String>()
         var family: String? = null
         val run = StringBuilder()
@@ -81,10 +95,33 @@ object LanguageDetector {
             family = next
         }
         runs.add(run.toString())
-        if (runs.any { foreign(it) }) return true
+        val targetGroup =
+            model.labels.indices
+                .firstOrNull { canonicalLanguage(model.labels[it]) == target }
+                ?.let { model.groups[it] }
+        if (runs.any { passage ->
+                val group = passage.firstOrNull(Char::isLetter)?.let(::script)?.let { if (it == "Kana") "Han" else it }
+                foreign(passage, minimumLetters = if (targetGroup != null && group != targetGroup) 2 else 3)
+            }
+        ) {
+            return true
+        }
         val words = text.split(Regex("\\s+|[,;.!?，。！？]")).filter { it.any(Char::isLetter) }
-        // Short windows need stronger evidence than whole lines or distinct script runs.
-        return words.windowed(3).any { foreign(it.joinToString(" "), threshold = 0.95f) }
+        // A single short window can confidently misclassify a monolingual refrain.
+        val windows =
+            words.windowed(3).map { passage ->
+                detect(passage.joinToString(" "))
+                    .takeIf {
+                        it.language != "unknown" && it.confidence >= 0.95f && canonicalLanguage(it.language) != target
+                    }?.language
+            }
+        return windows.zipWithNext().withIndex().any { (index, pair) ->
+            val (first, second) = pair
+            if (first == null || first != second) return@any false
+            val surrounding = words.subList((index - 1).coerceAtLeast(0), (index + 5).coerceAtMost(words.size)).joinToString(" ")
+            val expanded = detect(surrounding)
+            expanded.language == first && expanded.confidence >= 0.95f
+        }
     }
 
     private fun canonicalLanguage(code: String): String =
@@ -106,7 +143,7 @@ object LanguageDetector {
                         char.category == CharCategory.COMBINING_SPACING_MARK ||
                         char.category == CharCategory.ENCLOSING_MARK
                     ) {
-                        append(char.lowercaseChar())
+                        append(char.lowercase())
                     } else if (last() != ' ') {
                         append(' ')
                     }
@@ -150,7 +187,7 @@ object LanguageDetector {
 
     private fun script(char: Char): String =
         when (char.code) {
-            in 0x3040..0x30ff -> "Kana"
+            in 0x3040..0x30ff, in 0xff66..0xff9d -> "Kana"
             in 0x3400..0x9fff, in 0xf900..0xfaff -> "Han"
             in 0xac00..0xd7a3, in 0x1100..0x11ff -> "Hang"
             in 0x0400..0x052f -> "Cyrl"
