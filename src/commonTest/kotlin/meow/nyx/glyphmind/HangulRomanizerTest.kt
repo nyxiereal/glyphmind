@@ -1,10 +1,14 @@
 // Metrolist Project (C) 2026. GPL-3.0-only. See NOTICE.md.
 package meow.nyx.glyphmind
 
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class HangulRomanizerTest {
+    @BeforeTest
+    fun prepareCoreData() = prepareTestDictionaries()
+
     @Test
     fun romanizesReportedKoreanLyrics() {
         assertEquals("gachi georeulkka", romanizeHangul("같이 걸을까"))

@@ -2,7 +2,13 @@
 // Metrolist Project (C) 2026, contributors including l6t9. See NOTICE.md.
 package meow.nyx.glyphmind
 
+private val aliases: Map<Char, String>
+    get() = DataTables.chars("Mandarin.aliases")
+private val aliasReadings: Map<Char, String>
+    get() = DataTables.chars("Mandarin.aliasReadings")
+
 internal fun MandarinTable.romanize(text: String): String {
+    if (!DataTables.isReady) return text
     val tokens = mutableListOf<String>()
     var index = 0
     while (index < text.length) {
@@ -49,21 +55,14 @@ private fun MandarinTable.phraseReading(phrase: String): String? {
     phrases[phrase]?.let { return it }
     val simplified =
         phrase
-            .map { char ->
-                when (char) {
-                    '樂' -> '乐'
-                    '慶' -> '庆'
-                    '銀' -> '银'
-                    '乾' -> '干'
-                    else -> char
-                }
-            }.joinToString("")
+            .map { char -> aliases[char]?.single() ?: char }
+            .joinToString("")
     if (simplified == phrase) return null
     val reading = phrases[simplified] ?: return null
     // 乾 aliases the dry reading of 干, while qián and 幹 readings stay distinct.
-    if ('乾' in phrase) {
+    if (phrase.any { it in aliasReadings }) {
         val syllables = reading.split(' ')
-        if (phrase.indices.any { phrase[it] == '乾' && syllables[it] != "gān" }) return null
+        if (phrase.indices.any { index -> aliasReadings[phrase[index]]?.let { it != syllables[index] } == true }) return null
     }
     return reading
 }

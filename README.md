@@ -12,7 +12,7 @@ repositories {
 }
 
 commonMain.dependencies {
-    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.1.1")
+    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.2.0")
 }
 ```
 
@@ -26,26 +26,25 @@ import meow.nyx.glyphmind.DictionaryPacks
 import meow.nyx.glyphmind.LanguageDetector
 import meow.nyx.glyphmind.LyricsRomanizer
 
-fun romanizer(
+fun dictionaries(
     storageDirectory: String,
     fetch: suspend (DictionaryPack) -> ByteArray,
-): LyricsRomanizer = LyricsRomanizer(DictionaryPacks(storageDirectory, fetch))
+): DictionaryPacks = DictionaryPacks(storageDirectory, fetch)
 
-suspend fun example(engine: LyricsRomanizer): String? {
+suspend fun example(packs: DictionaryPacks): String? {
+    val engine = LyricsRomanizer(packs)
+    LanguageDetector.prepare(packs)
+    val detection = LanguageDetector.detect("君のことが好き")
     val lyrics = "君のことが好き"
     val languages = setOf("Japanese", "Chinese")
     engine.prepareDictionariesIfNeeded(lyrics, languages)
     return engine.romanize(lyrics, lyrics, languages, cyrillicByLine = false)
 }
-
-val line = LanguageDetector.detect("君のことが好き")
-val lines = LanguageDetector.detectLines(listOf("君のことが好き", "I will remember you"))
-val shares = LanguageDetector.languageShare(listOf("君のことが好き", "I will remember you"))
 ```
 
 `Detection` contains a BCP-47 `language` and a `Float` confidence score. It can return `zh` when Chinese is clear but its writing system is uncertain. `detectLines` preserves order and returns `unknown` for punctuation, empty or uncertain lines. `languageShare` weights each line's decision by letter count, retains uncertain letters under `unknown`, and ignores lines without letters. There is no default language. `hasForeignPassage(text, targetLanguage)` checks whole lines, script runs and overlapping three-word passages. It treats regional tags as the same base language. Same-script windows require adjacent agreement and a 0.95 margin score that survives surrounding context; distinct foreign scripts can use two-letter passages.
 
-`LyricsRomanizer()` works without storage. It keeps kanji and Mandarin unchanged until their packs are available and still converts kana and the bundled scripts. `requiredDictionaries` lets a host inspect download needs. Downloads run only through the supplied suspend function; bound response size to the pack's `size`, honor cancellation and apply HTTP timeouts. Preparation throws on failed installs so the host can report or retry the failure while retaining fallback text. Construct one long-lived romanizer per application storage directory.
+`LyricsRomanizer()` keeps source text unchanged until downloaded core data is available. `LanguageDetector.prepare(packs)` downloads and verifies core before synchronous detection. Romanizer preparation also installs core, then Japanese or Mandarin data when needed. Before core is ready, detection returns `unknown`, language shares are empty and foreign-passage checks return false. Hosts must await preparation and handle its failure before making translation decisions. There are no bundled lookup tables or detector weights. `requiredDictionaries` lets a host inspect download needs. Downloads run only through the supplied suspend function; bound response size to the pack's `size`, honor cancellation and apply HTTP timeouts. Preparation throws on failed installs so the host can report or retry the failure while retaining fallback text. Construct one long-lived romanizer per application storage directory.
 
 `romanizeWords` accepts Glyphmind `WordTimestamp` values and preserves their timing and flags. `alignRomanizationAnchors`, `romanizeIsolatedWord`, `romanizeKana`, `romanizeJapanese`, `romanizeMandarin`, `stripAccents` and `isPurelyLatinScript` expose the ported behavior. The enabled-language names match Metrolist's settings: Japanese, Chinese, Korean, Arabic, Hindi, Punjabi, Thai, Russian, Ukrainian, Serbian, Bulgarian, Belarusian, Kyrgyz and Macedonian. Unknown setting names enable no additional conversion.
 
@@ -55,20 +54,21 @@ Japanese uses a Kotlin port of Kuromoji NORMAL-mode Viterbi tokenization. Confid
 
 ## Dictionary packs
 
-Packs are pinned to GitHub release tag `dict-v1`. They are downloaded separately and never bundled in the library. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. No additional Arabic or Hindi exception pack ships; these retain the existing rules because no separate dataset has been integrated and measured against them.
+Core is pinned to GitHub release tag `dict-v2`. The compatible Japanese and Mandarin packs retain their `dict-v1` URLs. All packs download separately and are absent from library artifacts. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. Core includes the existing Arabic lexicon and all script lookup tables. No separately sourced Arabic or Hindi exception dataset has been integrated.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
+| `core.gmd` | 706,349 | `0829fe3116cf0b04f490fc249ba552c54b4b203f40cb06aad5280d6264d7adfd` |
 | `japanese.gjp` | 14,488,108 | `cc2436efdc09470f779e62eb370c92c28e6e3be9ab58bc1684329fb496bae4d8` |
 | `mandarin.bin` | 264,352 | `ed3f75c21aadf72819f226ab47d17ccc35166c1acc2e2d0ae1d0801ea77f4fa0` |
 
 ## Detector model and accuracy
 
-The bundled model uses hashed character 1-5 grams with 12,288 bins and signed 8-bit weights per language. Script checks narrow the candidates before scoring. Shared Unicode 16 tables classify letters and marks and lowercase code points, including supplementary characters, consistently across JVM, Native and Python. The model loads lazily from generated common Kotlin data, without platform resource APIs. Confidence is an uncalibrated score margin with a 0.55 acceptance threshold, not a probability of correctness.
+The downloaded model uses hashed character 1-5 grams with 12,288 bins and signed 8-bit weights per language. Script checks narrow the candidates before scoring. Shared Unicode 16 tables classify letters and marks and lowercase code points, including supplementary characters, consistently across JVM, Native and Python. Core supplies the model and Unicode tables after verified preparation, without platform resource APIs. Confidence is an uncalibrated score margin with a 0.55 acceptance threshold, not a probability of correctness.
 
 Training combines FLORES-200 dev rows 1-800 with a committed, attributed Tatoeba snapshot. The Tatoeba split is selected by a stable text hash before training. FLORES devtest and Tatoeba test rows are excluded from fitting. All download URLs, source checksums, snapshot checksums and model checksums are committed. [NOTICE.md](NOTICE.md) records authors, transformations and license terms.
 
-The binary model is **676,406 bytes**. Its Base64 representation is under 1 MB too. Measured exact-tag accuracy, counting unknown and script-unspecified `zh` as incorrect, is **96.03%** on FLORES devtest and **91.90%** on the held-out Tatoeba sample. These are sentence benchmarks, not measured lyric accuracy.
+The binary model is **676,406 bytes**, within the **706,349-byte** core download. Measured exact-tag accuracy, counting unknown and script-unspecified `zh` as incorrect, is **96.03%** on FLORES devtest and **91.90%** on the held-out Tatoeba sample. These are sentence benchmarks, not measured lyric accuracy.
 
 Short words, names, code-switching, Bosnian/Croatian, Indonesian/Malay and Scandinavian languages are harder. Latin Serbian and Arabic-script Malay are not separately trained classes. Chinese text shared by both writing systems may be unknown or receive either Chinese tag. Hindi in Latin script is not a trained class. Do not treat a confident score as a semantic guarantee or use unknown as English. Applications should keep manual translation available.
 
@@ -134,10 +134,10 @@ Each FLORES language has 1,012 held-out sentences. Small Tatoeba sample sizes fo
 
 ## Reproduce and test
 
-Use JDK 21, Python with Unicode 16.0.0 data, such as CPython 3.14, and the pinned NumPy in `scripts/requirements.txt` for training. The normal Kotlin build uses the committed model and does not download corpora or packs. Tests that need dictionaries read `build/dict-packs/`.
+Use JDK 21, Python with Unicode 16.0.0 data, such as CPython 3.14, and the pinned NumPy in `scripts/requirements.txt` for training. The normal Kotlin build compiles algorithms and pack pins. It does not embed model weights, lookup tables or corpora and does not download them. Tests that need dictionaries read `build/dict-packs/`.
 
 ```sh
-./gradlew buildDictionaryPacks
+./gradlew buildDictionaryPacks # Build all packs; buildCorePack rebuilds only core.
 python3 -m pip install -r scripts/requirements.txt
 ./gradlew trainDetector checkModelAccuracy
 python3 scripts/train_detector.py --update-report # Re-evaluate the committed model after inference changes.
@@ -147,6 +147,8 @@ ktlint --format 'src/**/*.kt' '*.kts'
 ```
 
 `kotlin.native.enableKlibsCrossCompilation=true` allows all three Apple klibs and their publications to build on Linux. Simulator execution needs macOS; provision `build/dict-packs/` in the test process's working directory before running native tests. The Apple test compilation does not establish simulator runtime behavior.
+
+`data/core-tables.json`, `data/unicode16.json` and `data/detector.bin` are the reproducible core inputs. The core builder checks the committed model checksum and rejects any pack that differs from `data/core-pack.json`. Regeneration does not write Kotlin lookup data.
 
 `scripts/snapshot_tatoeba.py` documents snapshot acquisition and checks upstream export pins before accepting data. Weekly URLs change, so routine reproduction uses the committed snapshot. Japanese fixtures come from `scripts/ExportJapanese.java` using the pinned JVM artifacts; `data/japanese-input.txt` and `data/japanese-oracle.tsv` retain the inputs and results.
 

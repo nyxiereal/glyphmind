@@ -82,10 +82,10 @@ class SongRegressionTest {
                 assertEquals(expected, testRomanizer.romanize(text, text, languages, false), text)
             }
             assertEquals(
-                setOf(Dictionaries.japanese, Dictionaries.mandarin),
+                setOf(Dictionaries.core, Dictionaries.japanese, Dictionaries.mandarin),
                 testRomanizer.requiredDictionaries("你好。ありがとう", setOf("Japanese", "Chinese")),
             )
-            assertEquals(setOf(Dictionaries.japanese), testRomanizer.requiredDictionaries("ﾄﾞﾗｲﾌﾗﾜｰ", setOf("Japanese")))
+            assertEquals(setOf(Dictionaries.core, Dictionaries.japanese), testRomanizer.requiredDictionaries("ﾄﾞﾗｲﾌﾗﾜｰ", setOf("Japanese")))
             assertNull(testRomanizer.romanize("ｻｸﾗ", "ｻｸﾗ", emptySet(), false))
             assertEquals("mò lì huā 아리랑", testRomanizer.romanize("茉莉花 아리랑", "茉莉花 아리랑", setOf("Chinese"), false))
         }
@@ -170,7 +170,7 @@ class SongRegressionTest {
             val languages = setOf("Japanese", "Chinese")
             val romanizer = LyricsRomanizer()
             var preparations = 0
-            assertEquals(setOf(Dictionaries.japanese), romanizer.requiredDictionaries(text, languages))
+            assertEquals(setOf(Dictionaries.core, Dictionaries.japanese), romanizer.requiredDictionaries(text, languages))
             assertEquals(
                 true,
                 romanizer.prepareJapaneseRomanizationIfNeeded(text, languages) {

@@ -1,9 +1,13 @@
 package meow.nyx.glyphmind
 
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class JapaneseDictionaryTest {
+    @BeforeTest
+    fun prepareCoreData() = prepareTestDictionaries()
+
     @Test
     fun matchesKuromoji090Oracle() {
         val dictionary = JapaneseDictionary(fixtureBytes("japanese.gjp"))

@@ -15,6 +15,10 @@ import kotlinx.coroutines.withContext
 class LyricsRomanizer(
     private val dictionaries: DictionaryPacks? = null,
 ) {
+    private fun ensureData(): Boolean = DataTables.isReady || dictionaries?.let(DataTables::loadInstalled) == true
+
+    private fun containsKana(text: String): Boolean = text.any { it in '\u3040'..'\u30ff' || it in '\uff66'..'\uff9f' }
+
     private val preparationMutex = Mutex()
     private val japanese = MutableStateFlow<JapaneseDictionary?>(null)
     private val mandarin = MutableStateFlow<MandarinTable?>(null)
@@ -33,14 +37,16 @@ class LyricsRomanizer(
         return mandarin.value
     }
 
-    /** Downloads only packs needed by enabled romanization. Failed downloads leave rules usable. */
+    /** Downloads packs needed by enabled romanization. Install failures propagate to the host. */
     suspend fun prepareDictionariesIfNeeded(
         fullText: String,
         enabledLanguages: Set<String>,
     ): Boolean =
         preparationMutex.withLock {
-            val packs = requiredDictionaries(fullText, enabledLanguages)
             val store = dictionaries ?: return@withLock false
+            if (requiredDictionaries(fullText, enabledLanguages).isEmpty()) return@withLock false
+            DataTables.prepare(store)
+            val packs = requiredDictionaries(fullText, enabledLanguages)
             for (pack in packs) {
                 if (pack == Dictionaries.japanese && japanese.value == null) japanese.value = JapaneseDictionary(store.install(pack))
                 if (pack == Dictionaries.mandarin && mandarin.value == null) mandarin.value = MandarinTable(store.install(pack))
@@ -53,6 +59,15 @@ class LyricsRomanizer(
         enabledLanguages: Set<String>,
     ): Set<DictionaryPack> =
         buildSet {
+            val needsCore =
+                fullText.any { char ->
+                    when (val script = romanizationScript(char)) {
+                        "CJK" -> "Japanese" in enabledLanguages || "Chinese" in enabledLanguages
+                        "Cyrillic" -> enabledLanguages.any { it in cyrillicLanguages }
+                        else -> script != null && script in enabledLanguages
+                    }
+                } || (containsJapaneseKanji(fullText) && ("Japanese" in enabledLanguages || "Chinese" in enabledLanguages))
+            if (needsCore) add(Dictionaries.core)
             val prefersJapanese = prefersJapaneseHanReading(fullText, enabledLanguages)
             fullText.lineSequence().forEach { line ->
                 romanizeScriptRuns(normalizeKana(line)) { part, _ ->
@@ -66,22 +81,26 @@ class LyricsRomanizer(
             }
         }
 
-    fun romanizeMandarin(text: String): String = installedMandarin()?.romanize(text) ?: text
+    fun romanizeMandarin(text: String): String = if (ensureData()) installedMandarin()?.romanize(text) ?: text else text
 
     fun romanizeJapanese(text: String): String {
-        if (text.isBlank()) return text
+        if (text.isBlank() || !ensureData()) return text
         val normalized = normalizeKana(text)
         val tokenizer = installedJapanese() ?: return if (containsJapaneseKanji(normalized)) text else romanizeKana(normalized)
         if (!containsJapaneseKanji(normalized) && normalized.contains('ヴ')) return romanizeKana(normalized)
         val tokens = tokenizer.tokenize(normalized)
+        var skipUntil = 0
         val readings =
             tokens.mapIndexedNotNull { i, token ->
-                // IPADIC splits the compound 小鮒 into ショウ + フナ instead of コブナ.
-                if (token.surface == "鮒" && tokens.getOrNull(i - 1)?.surface == "小") return@mapIndexedNotNull null
-                if (token.surface == "小鮒" ||
-                    (token.surface == "小" && tokens.getOrNull(i + 1)?.surface == "鮒")
-                ) {
-                    return@mapIndexedNotNull "コブナ"
+                if (i < skipUntil) return@mapIndexedNotNull null
+                for ((surface, reading) in DataTables.map("Lyrics.japaneseCompounds")) {
+                    var end = i
+                    val joinedSurface = StringBuilder()
+                    while (end < tokens.size && joinedSurface.length < surface.length) joinedSurface.append(tokens[end++].surface)
+                    if (joinedSurface.toString() == surface) {
+                        skipUntil = end
+                        return@mapIndexedNotNull reading
+                    }
                 }
                 if (token.surface == "人" && personCounterReading(tokens, i - 1) != null) return@mapIndexedNotNull null
                 personCounterReading(tokens, i)?.let { return@mapIndexedNotNull it }
@@ -110,294 +129,24 @@ class LyricsRomanizer(
         if (tokens.getOrNull(index + 1)?.surface != "人") return null
         val previous = tokens.getOrNull(index - 1)?.surface?.lastOrNull()
         if (previous != null && previous in japaneseNumerals) return null
-        return when (tokens.getOrNull(index)?.surface) {
-            "一", "1", "１" -> "ヒトリ"
-            "二", "2", "２" -> "フタリ"
-            else -> null
-        }
+        return DataTables.map("Lyrics.personCounters")[tokens.getOrNull(index)?.surface]
     }
 
-    private val japaneseNumerals = "〇一二三四五六七八九十百千万億兆0123456789０１２３４５６７８９"
+    private val japaneseNumerals: String get() = DataTables.string("Lyrics.japaneseNumerals")
 
     private val maxAlignmentCells = 250_000L
-    private val kana =
-        mapOf(
-            "あ" to "a",
-            "い" to "i",
-            "う" to "u",
-            "え" to "e",
-            "お" to "o",
-            "か" to "ka",
-            "き" to "ki",
-            "く" to "ku",
-            "け" to "ke",
-            "こ" to "ko",
-            "さ" to "sa",
-            "し" to "shi",
-            "す" to "su",
-            "せ" to "se",
-            "そ" to "so",
-            "た" to "ta",
-            "ち" to "chi",
-            "つ" to "tsu",
-            "て" to "te",
-            "と" to "to",
-            "な" to "na",
-            "に" to "ni",
-            "ぬ" to "nu",
-            "ね" to "ne",
-            "の" to "no",
-            "は" to "ha",
-            "ひ" to "hi",
-            "ふ" to "fu",
-            "へ" to "he",
-            "ほ" to "ho",
-            "ま" to "ma",
-            "み" to "mi",
-            "む" to "mu",
-            "め" to "me",
-            "も" to "mo",
-            "や" to "ya",
-            "ゆ" to "yu",
-            "よ" to "yo",
-            "ら" to "ra",
-            "り" to "ri",
-            "る" to "ru",
-            "れ" to "re",
-            "ろ" to "ro",
-            "わ" to "wa",
-            "を" to "wo",
-            "ん" to "n",
-            "が" to "ga",
-            "ぎ" to "gi",
-            "ぐ" to "gu",
-            "げ" to "ge",
-            "ご" to "go",
-            "ざ" to "za",
-            "じ" to "ji",
-            "ず" to "zu",
-            "ぜ" to "ze",
-            "ぞ" to "zo",
-            "だ" to "da",
-            "ぢ" to "ji",
-            "づ" to "zu",
-            "で" to "de",
-            "ど" to "do",
-            "ば" to "ba",
-            "び" to "bi",
-            "ぶ" to "bu",
-            "べ" to "be",
-            "ぼ" to "bo",
-            "ぱ" to "pa",
-            "ぴ" to "pi",
-            "ぷ" to "pu",
-            "ぺ" to "pe",
-            "ぽ" to "po",
-            "きゃ" to "kya",
-            "きゅ" to "kyu",
-            "きょ" to "kyo",
-            "しゃ" to "sha",
-            "しゅ" to "shu",
-            "しょ" to "sho",
-            "ちゃ" to "cha",
-            "ちゅ" to "chu",
-            "ちょ" to "cho",
-            "にゃ" to "nya",
-            "にゅ" to "nyu",
-            "にょ" to "nyo",
-            "ひゃ" to "hya",
-            "ひゅ" to "hyu",
-            "ひょ" to "hyo",
-            "みゃ" to "mya",
-            "みゅ" to "myu",
-            "みょ" to "myo",
-            "りゃ" to "rya",
-            "りゅ" to "ryu",
-            "りょ" to "ryo",
-            "ぎゃ" to "gya",
-            "ぎゅ" to "gyu",
-            "ぎょ" to "gyo",
-            "じゃ" to "ja",
-            "じゅ" to "ju",
-            "じょ" to "jo",
-            "ぢゃ" to "ja",
-            "ぢゅ" to "ju",
-            "ぢょ" to "jo",
-            "びゃ" to "bya",
-            "びゅ" to "byu",
-            "びょ" to "byo",
-            "ぴゃ" to "pya",
-            "ぴゅ" to "pyu",
-            "ぴょ" to "pyo",
-            "ふぁ" to "fa",
-            "ふぃ" to "fi",
-            "ふぇ" to "fe",
-            "ふぉ" to "fo",
-            "しぇ" to "she",
-            "ちぇ" to "che",
-            "じぇ" to "je",
-            "てぃ" to "ti",
-            "でぃ" to "di",
-            "とぅ" to "tu",
-            "どぅ" to "du",
-            "うぃ" to "wi",
-            "うぇ" to "we",
-            "うぉ" to "wo",
-            "ゔぁ" to "va",
-            "ゔぃ" to "vi",
-            "ゔ" to "vu",
-            "ゔぇ" to "ve",
-            "ゔぉ" to "vo",
-            "ぁ" to "a",
-            "ぃ" to "i",
-            "ぅ" to "u",
-            "ぇ" to "e",
-            "ぉ" to "o",
-        )
+    private val kana: Map<String, String> get() = DataTables.map("Lyrics.kana")
 
-    private val cyrillic =
-        mapOf(
-            'А' to "A",
-            'а' to "a",
-            'Б' to "B",
-            'б' to "b",
-            'В' to "V",
-            'в' to "v",
-            'Г' to "G",
-            'г' to "g",
-            'Д' to "D",
-            'д' to "d",
-            'Е' to "E",
-            'е' to "e",
-            'Ё' to "Yo",
-            'ё' to "yo",
-            'Ж' to "Zh",
-            'ж' to "zh",
-            'З' to "Z",
-            'з' to "z",
-            'И' to "I",
-            'и' to "i",
-            'Й' to "Y",
-            'й' to "y",
-            'К' to "K",
-            'к' to "k",
-            'Л' to "L",
-            'л' to "l",
-            'М' to "M",
-            'м' to "m",
-            'Н' to "N",
-            'н' to "n",
-            'О' to "O",
-            'о' to "o",
-            'П' to "P",
-            'п' to "p",
-            'Р' to "R",
-            'р' to "r",
-            'С' to "S",
-            'с' to "s",
-            'Т' to "T",
-            'т' to "t",
-            'У' to "U",
-            'у' to "u",
-            'Ф' to "F",
-            'ф' to "f",
-            'Х' to "Kh",
-            'х' to "kh",
-            'Ц' to "Ts",
-            'ц' to "ts",
-            'Ч' to "Ch",
-            'ч' to "ch",
-            'Ш' to "Sh",
-            'ш' to "sh",
-            'Щ' to "Shch",
-            'щ' to "shch",
-            'Ы' to "Y",
-            'ы' to "y",
-            'Э' to "E",
-            'э' to "e",
-            'Ю' to "Yu",
-            'ю' to "yu",
-            'Я' to "Ya",
-            'я' to "ya",
-            'Є' to "Ye",
-            'є' to "ye",
-            'І' to "I",
-            'і' to "i",
-            'Ї' to "Yi",
-            'ї' to "yi",
-            'Ґ' to "G",
-            'ґ' to "g",
-            'Љ' to "Lj",
-            'љ' to "lj",
-            'Њ' to "Nj",
-            'њ' to "nj",
-            'Ћ' to "C",
-            'ћ' to "c",
-            'Џ' to "Dz",
-            'џ' to "dz",
-            'Ђ' to "Dj",
-            'ђ' to "dj",
-            'ј' to "j",
-            'ѓ' to "gj",
-            'ќ' to "kj",
-            'ѕ' to "dz",
-            'ў' to "w",
-            'ө' to "ö",
-            'ү' to "ü",
-            'ң' to "ng",
-            'ь' to "",
-            'ъ' to "",
-            'ѝ' to "i",
-        )
+    private val cyrillic: Map<Char, String> get() = DataTables.chars("Lyrics.cyrillic")
 
-    fun stripAccents(text: String): String =
-        text
-            .map { character ->
-                when (character) {
-                    'à', 'á', 'â', 'ã', 'ä', 'å', 'ā', 'ă', 'ą', 'ǎ' -> 'a'
-                    'À', 'Á', 'Â', 'Ã', 'Ä', 'Å', 'Ā', 'Ă', 'Ą', 'Ǎ' -> 'A'
-                    'ç', 'ć', 'ĉ', 'ċ', 'č' -> 'c'
-                    'Ç', 'Ć', 'Ĉ', 'Ċ', 'Č' -> 'C'
-                    'ď', 'đ' -> 'd'
-                    'Ď', 'Đ' -> 'D'
-                    'è', 'é', 'ê', 'ë', 'ē', 'ĕ', 'ė', 'ę', 'ě' -> 'e'
-                    'È', 'É', 'Ê', 'Ë', 'Ē', 'Ĕ', 'Ė', 'Ę', 'Ě' -> 'E'
-                    'ĝ', 'ğ', 'ġ', 'ģ' -> 'g'
-                    'Ĝ', 'Ğ', 'Ġ', 'Ģ' -> 'G'
-                    'ĥ', 'ħ' -> 'h'
-                    'Ĥ', 'Ħ' -> 'H'
-                    'ì', 'í', 'î', 'ï', 'ĩ', 'ī', 'ĭ', 'į', 'ı', 'ǐ' -> 'i'
-                    'Ì', 'Í', 'Î', 'Ï', 'Ĩ', 'Ī', 'Ĭ', 'Į', 'İ', 'Ǐ' -> 'I'
-                    'ĵ' -> 'j'
-                    'Ĵ' -> 'J'
-                    'ķ' -> 'k'
-                    'Ķ' -> 'K'
-                    'ĺ', 'ļ', 'ľ', 'ŀ', 'ł' -> 'l'
-                    'Ĺ', 'Ļ', 'Ľ', 'Ŀ', 'Ł' -> 'L'
-                    'ñ', 'ń', 'ņ', 'ň' -> 'n'
-                    'Ñ', 'Ń', 'Ņ', 'Ň' -> 'N'
-                    'ò', 'ó', 'ô', 'õ', 'ö', 'ø', 'ō', 'ŏ', 'ő', 'ǒ' -> 'o'
-                    'Ò', 'Ó', 'Ô', 'Õ', 'Ö', 'Ø', 'Ō', 'Ŏ', 'Ő', 'Ǒ' -> 'O'
-                    'ŕ', 'ŗ', 'ř' -> 'r'
-                    'Ŕ', 'Ŗ', 'Ř' -> 'R'
-                    'ś', 'ŝ', 'ş', 'š' -> 's'
-                    'Ś', 'Ŝ', 'Ş', 'Š' -> 'S'
-                    'ţ', 'ť', 'ŧ' -> 't'
-                    'Ţ', 'Ť', 'Ŧ' -> 'T'
-                    'ù', 'ú', 'û', 'ü', 'ũ', 'ū', 'ŭ', 'ů', 'ű', 'ų', 'ǔ', 'ǘ', 'ǚ', 'ǜ' -> 'u'
-                    'Ù', 'Ú', 'Û', 'Ü', 'Ũ', 'Ū', 'Ŭ', 'Ů', 'Ű', 'Ų', 'Ǔ', 'Ǚ', 'Ǜ' -> 'U'
-                    'ŵ' -> 'w'
-                    'Ŵ' -> 'W'
-                    'ý', 'ÿ', 'ŷ' -> 'y'
-                    'Ý', 'Ÿ', 'Ŷ' -> 'Y'
-                    'ź', 'ż', 'ž' -> 'z'
-                    'Ź', 'Ż', 'Ž' -> 'Z'
-                    else -> character
-                }
-            }.joinToString("")
+    fun stripAccents(text: String): String {
+        if (!ensureData()) return text
+        val accents = DataTables.chars("Lyrics.accents")
+        return text.map { accents[it] ?: it.toString() }.joinToString("")
+    }
 
     fun romanizeIsolatedWord(text: String): String {
-        if (text.isBlank()) return text
+        if (text.isBlank() || !ensureData()) return text
         val enabledLanguages = cyrillicLanguages + setOf("Japanese", "Chinese", "Korean", "Arabic", "Hindi", "Punjabi", "Thai")
         val raw =
             romanizeScriptRuns(normalizeKana(text)) { part, _ ->
@@ -410,8 +159,9 @@ class LyricsRomanizer(
         fullText: String,
         enabledLanguages: Set<String>,
         prepare: suspend () -> Boolean = {
-            dictionaries?.install(Dictionaries.japanese)?.let {
-                japanese.value = JapaneseDictionary(it)
+            dictionaries?.let { store ->
+                DataTables.prepare(store)
+                japanese.value = JapaneseDictionary(store.install(Dictionaries.japanese))
                 true
             } ?: false
         },
@@ -429,7 +179,7 @@ class LyricsRomanizer(
     ): Boolean =
         "Japanese" in enabledLanguages &&
             (
-                line.any { it in '\u3040'..'\u30ff' } ||
+                containsKana(line) ||
                     (
                         containsJapaneseKanji(line) &&
                             when {
@@ -459,6 +209,7 @@ class LyricsRomanizer(
         cyrillicByLine: Boolean,
     ): String? =
         withContext(Dispatchers.Default) {
+            if (!ensureData()) return@withContext null
             val input = if ("Japanese" in enabledLanguages) normalizeKana(line) else line
             romanizeScriptRuns(input) { part, _ ->
                 romanizeLine(fullText, part, enabledLanguages, detectionText = if (cyrillicByLine) line else fullText) ?: part
@@ -684,7 +435,7 @@ class LyricsRomanizer(
         // shortcut: Infer language from script-bearing lines until providers expose language metadata.
         normalizeKana(fullText).lineSequence().forEach { line ->
             when {
-                line.any { it in '\u3040'..'\u30ff' } -> japaneseLines++
+                containsKana(line) -> japaneseLines++
                 line.any { it in '\u3400'..'\u9fff' } -> hanOnlyLines++
             }
         }
@@ -892,12 +643,10 @@ class LyricsRomanizer(
                 name?.takeIf { it in languages } ?: "Russian".takeIf { it in languages } ?: return text
             }
         val overrides =
-            when (language) {
-                "Ukrainian" -> mapOf('г' to "h", 'и' to "y")
-                "Bulgarian" -> mapOf('щ' to "sht", 'ъ' to "a", 'ь' to "y")
-                "Belarusian" -> mapOf('г' to "h")
-                "Serbian" -> mapOf('ж' to "ž", 'ч' to "č", 'ш' to "š", 'ц' to "c", 'ћ' to "ć", 'ђ' to "đ", 'џ' to "dž")
-                else -> emptyMap()
+            if (language in setOf("Ukrainian", "Bulgarian", "Belarusian", "Serbian")) {
+                DataTables.chars("Lyrics.cyrillic$language")
+            } else {
+                emptyMap()
             }
         val normalized =
             text
@@ -935,6 +684,7 @@ class LyricsRomanizer(
     }
 
     fun romanizeKana(text: String): String {
+        if (!ensureData()) return text
         val normalized =
             normalizeKana(text)
                 .map { char ->

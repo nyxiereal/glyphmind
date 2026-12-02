@@ -1,11 +1,15 @@
 package meow.nyx.glyphmind
 
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LanguageDetectorTest {
+    @BeforeTest
+    fun prepareCoreData() = prepareTestDictionaries()
+
     @Test
     fun heldoutAccuracy() {
         val correct = heldout.count { (language, text) -> LanguageDetector.detect(text).language == language }

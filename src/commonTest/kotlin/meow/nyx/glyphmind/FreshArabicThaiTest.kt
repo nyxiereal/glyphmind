@@ -5,10 +5,14 @@
 
 package meow.nyx.glyphmind
 
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class FreshArabicThaiTest {
+    @BeforeTest
+    fun prepareCoreData() = prepareTestDictionaries()
+
     @Test
     fun medialHamzaDoesNotLengthenThePreviousVowel() {
         for ((word, expected) in listOf("سَأَلَ" to "sa'ala", "مَسْأَلَة" to "mas'alah", "فَإِنَّ" to "fa'inna")) {

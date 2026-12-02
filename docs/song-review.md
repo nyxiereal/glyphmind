@@ -34,7 +34,7 @@ A second review reproduced a false foreign-passage warning in the French song "A
 
 Timed word guides now retain the whole passage's Japanese or Mandarin choice and intersect the line's passage boundaries. Split kana voicing marks normalize across timestamps, halfwidth small tsu keeps its timing, and unchanged text stays in its own anchor. Fresh rule fixtures also cover Arabic hamza, vocalized waw and ta marbuta endings; Thai vowel sequences and syllable boundaries; Korean final h before s; canonical Cyrillic forms and uppercase digraphs. Arabic and Thai preserve foreign whitespace.
 
-A direct Kotlin/Native host probe also exposed supplementary-character truncation in its Unicode category regex. The detector now uses shared Unicode 16 category and lowercase tables instead. The regression passes on both JVM and the Native host. Python and JVM features and predictions agree on 2,281 checked inputs, including supplementary-character cases. The model and dictionary pack hashes remain unchanged.
+A direct Kotlin/Native host probe also exposed supplementary-character truncation in its Unicode category regex. The detector now uses shared Unicode 16 category and lowercase tables instead. The regression passes on both JVM and the Native host. Python and JVM features and predictions agree on 2,281 checked inputs, including supplementary-character cases. The model and Japanese/Mandarin pack hashes remain unchanged. Version 0.2.0 moves the model and script tables into a separate core download.
 
 The final recheck passes 94 JVM tests, 191 timestamp partitions, all three iOS production/test compilations, the corpus accuracy check and lint. The Native host matches Python's category and lowercase oracle on all 1,114,112 Unicode code points and passes 35 Arabic, Thai, Korean and Indic rule cases.
 
@@ -48,3 +48,7 @@ Both published packs were downloaded afresh and their checksums verified. Cold i
 - [UNGEGN Thai rules](https://unstats.un.org/unsd/ungegn/working_groups/wg5/documents/wgrr4thai.pdf).
 - Taiwan Ministry of Education readings for [音樂](https://dict.revised.moe.edu.tw/dictView.jsp?ID=156330), [重慶](https://dict.revised.moe.edu.tw/dictView.jsp?ID=126839) and [乾燥](https://dict.revised.moe.edu.tw/dictView.jsp?ID=69957).
 - Shogakukan's [小鮒 dictionary entry](https://kotobank.jp/word/%E5%B0%8F%E9%AE%92-504069).
+
+## Downloaded-data validation
+
+Version 0.2.0 passes 98 JVM tests and all three iOS production/test compilations after moving the lookup data. All 98 tests also pass on a temporary Linux Kotlin/Native host target. Core lifecycle tests cover verification for each storage instance, offline restart, corrupt-download retry, cancellation and binary format rejection. The earlier song and rule checks still pass with downloaded fixtures. A separate fresh JVM process verifies cold no-data fallbacks, all three pack installs, offline restart and failed-fetch retry. iOS runtime behavior remains untested.

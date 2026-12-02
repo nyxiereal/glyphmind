@@ -2,11 +2,22 @@
 package meow.nyx.glyphmind
 
 private const val NO_HANGUL_CODA = ' '
-private const val HANGUL_ONSETS = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
-private const val HANGUL_CODAS = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
-private val hangulInitials = arrayOf("g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h")
-private val hangulVowels =
-    arrayOf("a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i")
+private val HANGUL_ONSETS: String
+    get() = DataTables.string("Hangul.HANGUL_ONSETS")
+private val HANGUL_CODAS: String
+    get() = DataTables.string("Hangul.HANGUL_CODAS")
+private val hangulInitials: Array<String>
+    get() = DataTables.list("Hangul.hangulInitials")
+private val hangulVowels: Array<String>
+    get() = DataTables.list("Hangul.hangulVowels")
+private val hCodas: Set<Char>
+    get() = DataTables.charSet("Hangul.hCodas")
+private val aspirationOnsets: Set<Char>
+    get() = DataTables.charSet("Hangul.aspirationOnsets")
+private val palatalCodas: Set<Char>
+    get() = DataTables.charSet("Hangul.palatalCodas")
+private val nasalOnsets: Set<Char>
+    get() = DataTables.charSet("Hangul.nasalOnsets")
 
 private data class HangulSyllable(
     var onset: Char,
@@ -15,6 +26,7 @@ private data class HangulSyllable(
 )
 
 internal fun romanizeHangul(text: String): String {
+    if (!DataTables.isReady) return text
     val composed = composeModernHangul(text)
     return buildString {
         var index = 0
@@ -85,7 +97,7 @@ private fun assimilateHangul(
                 else -> hangulCodaParts(left.coda).second
             }
         left.coda =
-            if (left.coda in "ㅎㄶㅀ") NO_HANGUL_CODA else hangulCodaParts(left.coda).first
+            if (left.coda in hCodas) NO_HANGUL_CODA else hangulCodaParts(left.coda).first
         if (moved != NO_HANGUL_CODA) {
             right.onset =
                 if (right.vowel == 20) {
@@ -101,7 +113,7 @@ private fun assimilateHangul(
         return
     }
 
-    if (left.coda in "ㅎㄶㅀ" && right.onset in "ㄱㄷㅈ") {
+    if (left.coda in hCodas && right.onset in aspirationOnsets) {
         left.coda =
             when (left.coda) {
                 'ㄶ' -> 'ㄴ'
@@ -116,12 +128,12 @@ private fun assimilateHangul(
             }
         return
     }
-    if (left.coda in "ㄷㅌ" && right.onset == 'ㅎ' && right.vowel == 20) {
+    if (left.coda in palatalCodas && right.onset == 'ㅎ' && right.vowel == 20) {
         left.coda = NO_HANGUL_CODA
         right.onset = 'ㅊ'
         return
     }
-    if (left.coda in "ㅎㄶㅀ" && right.onset == 'ㅅ') {
+    if (left.coda in hCodas && right.onset == 'ㅅ') {
         left.coda =
             when (left.coda) {
                 'ㄶ' -> 'ㄴ'
@@ -139,7 +151,7 @@ private fun assimilateHangul(
         }
     }
     if (left.coda == 'ㄹ' && right.onset == 'ㄴ') right.onset = 'ㄹ'
-    if (right.onset in "ㄴㅁ") {
+    if (right.onset in nasalOnsets) {
         left.coda =
             when (left.coda) {
                 'ㄱ' -> 'ㅇ'

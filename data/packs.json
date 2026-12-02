@@ -8,5 +8,10 @@
     "size": 264352,
     "sha256": "ed3f75c21aadf72819f226ab47d17ccc35166c1acc2e2d0ae1d0801ea77f4fa0",
     "url": "https://github.com/nyxiereal/glyphmind/releases/download/dict-v1/mandarin.bin"
+  },
+  "core.gmd": {
+    "size": 706349,
+    "sha256": "0829fe3116cf0b04f490fc249ba552c54b4b203f40cb06aad5280d6264d7adfd",
+    "url": "https://github.com/nyxiereal/glyphmind/releases/download/dict-v2/core.gmd"
   }
 }

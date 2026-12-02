@@ -2,10 +2,16 @@
 // Metrolist Project (C) 2026, contributors including l6t9. See NOTICE.md.
 package meow.nyx.glyphmind
 
-private const val FULLWIDTH_KANA = "ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン"
+private val FULLWIDTH_KANA: String
+    get() = DataTables.string("Kana.FULLWIDTH_KANA")
+private val voicedPairs: Map<Char, String>
+    get() = DataTables.chars("Kana.voicedPairs")
+private val semiVoicedPairs: Map<Char, String>
+    get() = DataTables.chars("Kana.semiVoicedPairs")
 
-internal fun normalizeKana(text: String): String =
-    buildString(text.length) {
+internal fun normalizeKana(text: String): String {
+    if (!DataTables.isReady) return text
+    return buildString(text.length) {
         for (original in text) {
             val char =
                 when (original) {
@@ -22,19 +28,11 @@ internal fun normalizeKana(text: String): String =
                     }
 
                     char == '\u3099' || char == '\u309b' -> {
-                        when (previous) {
-                            in "かきくけこさしすせそたちつてとはひふへほカキクケコサシスセソタチツテトハヒフヘホ" -> (previous.code + 1).toChar()
-                            'う' -> 'ゔ'
-                            'ウ' -> 'ヴ'
-                            'ゝ' -> 'ゞ'
-                            'ヽ' -> 'ヾ'
-                            in 'ワ'..'ヲ' -> (previous.code + 8).toChar()
-                            else -> null
-                        }
+                        voicedPairs[previous]?.single()
                     }
 
                     char == '\u309a' || char == '\u309c' -> {
-                        if (previous in "はひふへほハヒフヘホ") (previous.code + 2).toChar() else null
+                        semiVoicedPairs[previous]?.single()
                     }
 
                     else -> {
@@ -44,3 +42,4 @@ internal fun normalizeKana(text: String): String =
             if (composed == null) append(char) else set(lastIndex, composed)
         }
     }
+}

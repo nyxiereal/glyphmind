@@ -5,10 +5,14 @@
 
 package meow.nyx.glyphmind
 
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ScriptRomanizerTest {
+    @BeforeTest
+    fun prepareCoreData() = prepareTestDictionaries()
+
     @Test
     fun hindiVowelSignsReplaceTheInherentVowel() {
         assertEquals("tum hii ho", romanizeIndic("तुम ही हो", punjabi = false))

@@ -3,8 +3,8 @@ plugins {
     `maven-publish`
 }
 
-group = "com.github.nyxiereal"
-version = "0.1.1"
+group = "com.github.nyxiereal.glyphmind"
+version = "0.2.0"
 
 repositories { mavenCentral() }
 
@@ -28,6 +28,10 @@ kotlin {
 
 tasks.register<Exec>("buildDictionaryPacks") {
     commandLine("python3", "scripts/build_packs.py")
+}
+
+tasks.register<Exec>("buildCorePack") {
+    commandLine("python3", "scripts/build_core_pack.py")
 }
 
 tasks.register<Exec>("trainDetector") {

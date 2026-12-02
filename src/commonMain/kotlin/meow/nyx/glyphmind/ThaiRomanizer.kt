@@ -8,101 +8,11 @@ package meow.nyx.glyphmind
 
 /** Spelling rules approximate syllable boundaries and silent letters without a pronunciation dictionary. */
 
-private val initialConsonant =
-    mapOf(
-        '\u0e01' to "k",
-        '\u0e02' to "kh",
-        '\u0e03' to "kh",
-        '\u0e04' to "kh",
-        '\u0e05' to "kh",
-        '\u0e06' to "kh",
-        '\u0e07' to "ng",
-        '\u0e08' to "ch",
-        '\u0e09' to "ch",
-        '\u0e0a' to "ch",
-        '\u0e0b' to "s",
-        '\u0e0c' to "ch",
-        '\u0e0d' to "y",
-        '\u0e0e' to "d",
-        '\u0e0f' to "t",
-        '\u0e10' to "th",
-        '\u0e11' to "th",
-        '\u0e12' to "th",
-        '\u0e13' to "n",
-        '\u0e14' to "d",
-        '\u0e15' to "t",
-        '\u0e16' to "th",
-        '\u0e17' to "th",
-        '\u0e18' to "th",
-        '\u0e19' to "n",
-        '\u0e1a' to "b",
-        '\u0e1b' to "p",
-        '\u0e1c' to "ph",
-        '\u0e1d' to "f",
-        '\u0e1e' to "ph",
-        '\u0e1f' to "f",
-        '\u0e20' to "ph",
-        '\u0e21' to "m",
-        '\u0e22' to "y",
-        '\u0e23' to "r",
-        '\u0e24' to "rue",
-        '\u0e25' to "l",
-        '\u0e26' to "lue",
-        '\u0e27' to "w",
-        '\u0e28' to "s",
-        '\u0e29' to "s",
-        '\u0e2a' to "s",
-        '\u0e2b' to "h",
-        '\u0e2c' to "l",
-        '\u0e2d' to "",
-        '\u0e2e' to "h",
-    )
+private val initialConsonant: Map<Char, String>
+    get() = DataTables.chars("Thai.initialConsonant")
 
-private val finalConsonant =
-    mapOf(
-        '\u0e01' to "k",
-        '\u0e02' to "k",
-        '\u0e03' to "k",
-        '\u0e04' to "k",
-        '\u0e05' to "k",
-        '\u0e06' to "k",
-        '\u0e07' to "ng",
-        '\u0e08' to "t",
-        '\u0e09' to "t",
-        '\u0e0a' to "t",
-        '\u0e0b' to "t",
-        '\u0e0c' to "t",
-        '\u0e0d' to "n",
-        '\u0e0e' to "t",
-        '\u0e0f' to "t",
-        '\u0e10' to "t",
-        '\u0e11' to "t",
-        '\u0e12' to "t",
-        '\u0e13' to "n",
-        '\u0e14' to "t",
-        '\u0e15' to "t",
-        '\u0e16' to "t",
-        '\u0e17' to "t",
-        '\u0e18' to "t",
-        '\u0e19' to "n",
-        '\u0e1a' to "p",
-        '\u0e1b' to "p",
-        '\u0e1c' to "p",
-        '\u0e1d' to "p",
-        '\u0e1e' to "p",
-        '\u0e1f' to "p",
-        '\u0e20' to "p",
-        '\u0e21' to "m",
-        '\u0e22' to "i",
-        '\u0e23' to "n",
-        '\u0e25' to "n",
-        '\u0e27' to "o",
-        '\u0e2c' to "n",
-        '\u0e28' to "t",
-        '\u0e29' to "t",
-        '\u0e2a' to "t",
-        // Ho hip and o ang have no final sound, so omit them.
-    )
+private val finalConsonant: Map<Char, String>
+    get() = DataTables.chars("Thai.finalConsonant")
 
 private const val SARA_A = '\u0e30'
 private const val MAI_HAN_AKAT = '\u0e31'
@@ -127,28 +37,37 @@ private const val NIKHAHIT = '\u0e4d' // Nikhahit can combine with sara aa.
 private const val HO_NAM = '\u0e2b' // Ho hip can act as a silent tone-class modifier.
 private const val THANTHAKHAT = '\u0e4c' // Thanthakhat silences the preceding consonant.
 
-private val leadingVowels = setOf(SARA_E, SARA_AE, SARA_O, SARA_AI_MAIMUAN, SARA_AI_MAIMALAI)
-private val toneMarks = setOf('\u0e48', '\u0e49', '\u0e4a', '\u0e4b')
-private val otherSkip = setOf('\u0e4e', '\u0e4f')
-private val skipChars = toneMarks + otherSkip
+private val leadingVowels: Set<Char>
+    get() = DataTables.charSet("Thai.leadingVowels")
+
+private val skipChars: Set<Char>
+    get() = DataTables.charSet("Thai.skipChars")
+
 private val decomposedSaraAm = Regex("\u0e4d([\u0e48-\u0e4b]*)\u0e32")
 private val thaiRunRegex = Regex("[\u0e00-\u0e7f]+")
 
-private val topBottomVowels = setOf(SARA_I, SARA_II, SARA_UE, SARA_UEE, SARA_U, SARA_UU, MAI_HAN_AKAT, NIKHAHIT)
+private val topBottomVowels: Set<Char>
+    get() = DataTables.charSet("Thai.topBottomVowels")
 
-private val clusterSecond = mapOf('\u0e23' to "r", '\u0e25' to "l", '\u0e27' to "w")
+private val clusterSecond: Map<Char, String>
+    get() = DataTables.chars("Thai.clusterSecond")
 
 // Only these consonants can lead an r, l or w cluster.
-private val clusterLeaders = setOf('\u0e01', '\u0e02', '\u0e04', '\u0e15', '\u0e1a', '\u0e1b', '\u0e1c', '\u0e1e', '\u0e1f', '\u0e14')
+private val clusterLeaders: Set<Char>
+    get() = DataTables.charSet("Thai.clusterLeaders")
 
 // A silent leading ho hip raises the tone class of these low-class sonorants.
-private val lowSonorantsAfterHo = setOf('\u0e07', '\u0e0d', '\u0e19', '\u0e21', '\u0e22', '\u0e23', '\u0e25', '\u0e27')
+private val lowSonorantsAfterHo: Set<Char>
+    get() = DataTables.charSet("Thai.lowSonorantsAfterHo")
 
 private fun StringBuilder.addSpace() {
     if (isNotEmpty() && last() != ' ') append(' ')
 }
 
-internal fun romanizeThai(input: String): String = input.replace(thaiRunRegex) { romanizeThaiRun(it.value) }
+internal fun romanizeThai(input: String): String {
+    if (!DataTables.isReady) return input
+    return input.replace(thaiRunRegex) { romanizeThaiRun(it.value) }
+}
 
 private fun romanizeThaiRun(input: String): String {
     val text = input.replace(decomposedSaraAm, "\u0e33$1")

@@ -12,9 +12,15 @@ data class Detection(
 
 object LanguageDetector {
     const val CONFIDENCE_THRESHOLD: Float = 0.55f
-    private val model by lazy { Model(detectorData) }
+    private val model by lazy { Model(DataTables.modelBytes) }
+
+    val isReady: Boolean get() = DataTables.isReady
+
+    /** Installs verified core data, or reuses the supplied store's installed copy. */
+    suspend fun prepare(dictionaries: DictionaryPacks): Boolean = DataTables.prepare(dictionaries)
 
     fun detect(text: String): Detection {
+        if (!isReady) return Detection("unknown", 0f)
         val counts =
             codePoints(text)
                 .asSequence()
@@ -56,6 +62,7 @@ object LanguageDetector {
 
     /** Unknown letters retain their share; punctuation and instrumental lines have zero weight. */
     fun languageShare(lines: List<String>): Map<String, Float> {
+        if (!isReady) return emptyMap()
         val counts = mutableMapOf<String, Long>()
         for (line in lines) {
             val letterCount = codePoints(line).count(UnicodeData::isLetter).toLong()
@@ -73,6 +80,7 @@ object LanguageDetector {
         text: String,
         targetLanguage: String,
     ): Boolean {
+        if (!isReady) return false
         val target = canonicalLanguage(targetLanguage)
         if (target.isBlank() || target == "unknown") return false
 

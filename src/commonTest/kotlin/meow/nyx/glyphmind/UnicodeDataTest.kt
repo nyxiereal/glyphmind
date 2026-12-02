@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package meow.nyx.glyphmind
 
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class UnicodeDataTest {
+    @BeforeTest
+    fun prepareCoreData() = prepareTestDictionaries()
+
     @Test
     fun classifiesBmpAndSupplementaryLettersWithoutTruncatingCodePoints() {
         for (point in listOf(0x41, 0x1c89, 0x4e00, 0x10400, 0x1d4d0, 0x20000, 0x20bb7)) {

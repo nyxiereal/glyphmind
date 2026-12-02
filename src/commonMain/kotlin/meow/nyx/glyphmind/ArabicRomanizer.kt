@@ -8,406 +8,32 @@ package meow.nyx.glyphmind
 
 private const val MAX_PREFIX_DEPTH = 64
 
-private val sunLetters = setOf('ت', 'ث', 'د', 'ذ', 'ر', 'ز', 'س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ل', 'ن')
+private val sunLetters: Set<Char>
+    get() = DataTables.charSet("Arabic.sunLetters")
 
-private val sunLetterRoman =
-    mapOf(
-        'ت' to "t",
-        'ث' to "th",
-        'د' to "d",
-        'ذ' to "dh",
-        'ر' to "r",
-        'ز' to "z",
-        'س' to "s",
-        'ش' to "sh",
-        'ص' to "s",
-        'ض' to "d",
-        'ط' to "t",
-        'ظ' to "z",
-        'ل' to "l",
-        'ن' to "n",
-    )
+private val sunLetterRoman: Map<Char, String>
+    get() = DataTables.chars("Arabic.sunLetterRoman")
 
-private val consonantRoman =
-    mapOf(
-        'ب' to "b",
-        'ت' to "t",
-        'ث' to "th",
-        'ج' to "j",
-        'ح' to "h",
-        'خ' to "kh",
-        'د' to "d",
-        'ذ' to "dh",
-        'ر' to "r",
-        'ز' to "z",
-        'س' to "s",
-        'ش' to "sh",
-        'ص' to "s",
-        'ض' to "d",
-        'ط' to "t",
-        'ظ' to "z",
-        'غ' to "gh",
-        'ف' to "f",
-        'ق' to "q",
-        'ك' to "k",
-        'ل' to "l",
-        'م' to "m",
-        'ن' to "n",
-        'ه' to "h",
-        'پ' to "p",
-        'چ' to "ch",
-        'ژ' to "zh",
-        'گ' to "g",
-        'ڤ' to "v",
-    )
+private val consonantRoman: Map<Char, String>
+    get() = DataTables.chars("Arabic.consonantRoman")
 
-private val arabicIndicDigits =
-    mapOf(
-        '٠' to '0',
-        '١' to '1',
-        '٢' to '2',
-        '٣' to '3',
-        '٤' to '4',
-        '٥' to '5',
-        '٦' to '6',
-        '٧' to '7',
-        '٨' to '8',
-        '٩' to '9',
-        '۰' to '0',
-        '۱' to '1',
-        '۲' to '2',
-        '۳' to '3',
-        '۴' to '4',
-        '۵' to '5',
-        '۶' to '6',
-        '۷' to '7',
-        '۸' to '8',
-        '۹' to '9',
-    )
+private val arabicIndicDigits: Map<Char, String>
+    get() = DataTables.chars("Arabic.arabicIndicDigits")
 
-private val nounPronounSuffixes =
-    listOf(
-        "هما" to "huma",
-        "كما" to "kuma",
-        "كن" to "kunna",
-        "هن" to "hunna",
-        "هم" to "hum",
-        "كم" to "kum",
-        "نا" to "na",
-        "ها" to "ha",
-        "ني" to "ni",
-        "ي" to "i",
-        "ك" to "ak",
-        "ه" to "uh",
-    )
+private val nounPronounSuffixes: List<Pair<String, String>>
+    get() = DataTables.pairs("Arabic.nounPronounSuffixes")
 
-private val fixedEndings =
-    listOf(
-        "ية" to "iyyah",
-        "ين" to "in",
-        "ون" to "un",
-        "ات" to "at",
-        "تي" to "ti",
-        "ها" to "ha",
-    )
+private val fixedEndings: List<Pair<String, String>>
+    get() = DataTables.pairs("Arabic.fixedEndings")
 
-private val commonWords: Map<String, String> =
-    buildMap {
-        putAll(
-            mapOf(
-                "يا" to "ya",
-                "أنا" to "ana",
-                "انا" to "ana",
-                "أنت" to "anta",
-                "انت" to "anta",
-                "إنت" to "inta",
-                "انتي" to "inti",
-                "إنتي" to "inti",
-                "هو" to "huwa",
-                "هي" to "hiya",
-                "نحن" to "nahnu",
-                "إحنا" to "ihna",
-                "احنا" to "ihna",
-                "أنتم" to "antum",
-                "انتم" to "antum",
-                "هم" to "hum",
-                "هن" to "hunna",
-                "ده" to "da",
-                "دي" to "di",
-                "دول" to "dol",
-                "هذا" to "hadha",
-                "هذه" to "hadhihi",
-                "ذلك" to "dhalika",
-                "تلك" to "tilka",
-                "التي" to "allati",
-                "الذي" to "alladhi",
-                "الذين" to "alladhina",
-            ),
-        )
-        putAll(
-            mapOf(
-                "في" to "fi",
-                "من" to "min",
-                "على" to "ala",
-                "عالسريع" to "ala-al-sari",
-                "إلى" to "ila",
-                "الى" to "ila",
-                "عن" to "an",
-                "مع" to "maa",
-                "بعد" to "baad",
-                "قبل" to "qabl",
-                "حتى" to "hatta",
-                "هنا" to "huna",
-                "هناك" to "hunak",
-                "مش" to "mush",
-                "مو" to "mu",
-                "شو" to "shu",
-                "ايه" to "eh",
-                "إيه" to "eh",
-                "ليه" to "leh",
-                "وين" to "wen",
-                "فين" to "fen",
-                "امتى" to "emta",
-                "متى" to "mata",
-                "ما" to "ma",
-                "لا" to "la",
-                "لأ" to "la",
-                "لو" to "law",
-                "لم" to "lam",
-                "لن" to "lan",
-                "إن" to "in",
-                "أن" to "an",
-                "ان" to "an",
-                "إذا" to "idha",
-                "لكن" to "lakin",
-                "و" to "wa",
-                "أو" to "aw",
-                "او" to "aw",
-                "ثم" to "thumma",
-                "كل" to "kull",
-                "السلام" to "as-salam",
-                "عليكم" to "alaykum",
-                "كمان" to "kaman",
-                "برضو" to "bardo",
-                "برضه" to "bardoh",
-                "عشان" to "ashan",
-                "علشان" to "alashan",
-                "علي" to "alayya",
-                "معايا" to "maaya",
-                "معاك" to "maak",
-                "معاكي" to "maaki",
-                "معانا" to "maana",
-                "فيش" to "fish",
-            ),
-        )
-        putAll(
-            mapOf(
-                "حب" to "hubb",
-                "حبك" to "hubbak",
-                "حبي" to "hubbi",
-                "حبيبي" to "habibi",
-                "حبيبتي" to "habibati",
-                "حبيبة" to "habiba",
-                "احبك" to "uhibbuk",
-                "أحبك" to "uhibbuk",
-                "بحبك" to "bahebbak",
-                "بحبك" to "bahebbik",
-                "بحبها" to "bahebbaha",
-                "بحبه" to "bahebbo",
-                "بيحبك" to "biyhebbak",
-                "وحشتني" to "wahashtini",
-                "اشتقتلك" to "ishtaqtilak",
-                "اشتقتلك" to "ishtaqtilak",
-                "شوقي" to "shawqi",
-                "شوق" to "shawq",
-                "قلبي" to "qalbi",
-                "قلبك" to "qalbak",
-                "قلب" to "qalb",
-                "عمري" to "omri",
-                "عيوني" to "uyuni",
-                "عيني" to "ayni",
-                "عيون" to "uyun",
-                "عين" to "ayn",
-                "روح" to "ruh",
-                "روحي" to "ruhi",
-                "حياتي" to "hayati",
-                "حياة" to "hayat",
-                "مدينة" to "madinat",
-                "نور عيني" to "nur ayni",
-                "نور" to "nur",
-                "ناري" to "nari",
-                "أميرة" to "amira",
-                "اميرة" to "amira",
-                "ملكة" to "malika",
-                "غالي" to "ghali",
-                "غالية" to "ghaliya",
-                "بعيد" to "baid",
-                "بعيدة" to "baida",
-                "قريب" to "qarib",
-                "قريبة" to "qariba",
-                "وداع" to "wadaa",
-                "فراق" to "firaq",
-                "لقاء" to "liqaa",
-                "خيانة" to "khiyana",
-                "غيرة" to "ghira",
-                "حنين" to "hanin",
-            ),
-        )
-        putAll(
-            mapOf(
-                "حزن" to "huzn",
-                "حزين" to "hazin",
-                "فرح" to "farah",
-                "فرحان" to "farhan",
-                "سعادة" to "saada",
-                "سعيد" to "saeed",
-                "أمل" to "amal",
-                "امل" to "amal",
-                "خوف" to "khawf",
-                "خايف" to "khayef",
-                "غضب" to "ghadab",
-                "زعلان" to "zaalan",
-                "زعل" to "zaal",
-                "مبسوط" to "mabsut",
-                "تعبان" to "taaban",
-                "وحيد" to "waheed",
-                "وحدي" to "wahdi",
-                "دموع" to "dumu",
-                "دمعة" to "damaa",
-                "ابتسامة" to "ibtisama",
-            ),
-        )
-        putAll(
-            mapOf(
-                "الليل" to "al-layl",
-                "ليل" to "layl",
-                "ليلة" to "layla",
-                "نهار" to "nahar",
-                "يوم" to "yawm",
-                "أيام" to "ayyam",
-                "ايام" to "ayyam",
-                "زمان" to "zaman",
-                "دلوقتي" to "dilwa-ti",
-                "دلوقت" to "dilwa-t",
-                "بكرة" to "bukra",
-                "امبارح" to "embareh",
-                "صباح" to "sabah",
-                "مساء" to "massa",
-                "الخير" to "al-khayr",
-                "شمس" to "shams",
-                "قمر" to "qamar",
-                "نجوم" to "nujum",
-                "نجمة" to "najma",
-                "بحر" to "bahr",
-                "سماء" to "sama",
-                "دنيا" to "dunya",
-                "عالم" to "aalam",
-            ),
-        )
-        putAll(
-            mapOf(
-                "كان" to "kan",
-                "كانت" to "kanat",
-                "يكون" to "yakun",
-                "بدي" to "biddi",
-                "عايز" to "ayez",
-                "عايزة" to "ayza",
-                "عاوز" to "aawez",
-                "أريد" to "urid",
-                "اريد" to "urid",
-                "تعال" to "taaal",
-                "تعالي" to "taaali",
-                "خليك" to "khallik",
-                "خليني" to "khallini",
-                "سيبني" to "sibni",
-                "سيبيني" to "sibini",
-                "روح" to "ruh",
-                "تروح" to "tiruh",
-                "تعرف" to "taaraf",
-                "أعرف" to "aaraf",
-                "اعرف" to "aaraf",
-                "بعرف" to "baaraf",
-                "قلت" to "qult",
-                "قال" to "qal",
-                "تقول" to "taqul",
-                "تعمل" to "ta'mal",
-                "بقول" to "ba-ul",
-                "شفت" to "shuft",
-                "أشوف" to "ashuf",
-                "اشوف" to "ashuf",
-                "بشوفك" to "bashufak",
-                "خايف" to "khayef",
-                "ناسيني" to "nasini",
-                "نسيت" to "nasit",
-                "افتكرتك" to "iftakartak",
-                "فاكرة" to "fakra",
-                "فاكر" to "faker",
-                "جيت" to "gayt",
-                "جاي" to "gay",
-                "جاية" to "gaya",
-                "رايح" to "rayeh",
-                "رايحة" to "rayha",
-            ),
-        )
-        putAll(
-            mapOf(
-                "مرحبا" to "marhaban",
-                "أهلا" to "ahlan",
-                "اهلا" to "ahlan",
-                "شكرا" to "shukran",
-                "كيف" to "kayf",
-                "كيفك" to "kifak",
-                "حالك" to "halak",
-                "حال" to "hal",
-                "الله" to "allah",
-                "والله" to "wallah",
-                "يالله" to "yalla",
-                "يلا" to "yalla",
-                "ماشاء الله" to "masha-allah",
-                "إن شاء الله" to "in-sha-allah",
-                "شاء" to "sha",
-                "عبد" to "abd",
-            ),
-        )
-        putAll(
-            mapOf(
-                "جميل" to "jamil",
-                "جميلة" to "jamila",
-                "كبير" to "kabir",
-                "صغير" to "saghir",
-                "طريق" to "tariq",
-                "وطن" to "watan",
-                "بلد" to "balad",
-                "كثيرا" to "kathiran",
-                "كتير" to "ktir",
-                "جدا" to "jiddan",
-                "أوي" to "awi",
-                "اوي" to "awi",
-                "حلو" to "hilw",
-                "حلوة" to "hilwa",
-                "أول" to "awwal",
-                "اول" to "awwal",
-                "آخر" to "akhir",
-                "تاني" to "tani",
-                "بس" to "bas",
-                "خلاص" to "khalas",
-                "مكتوب" to "maktub",
-                "كاتب" to "katib",
-                "قلوب" to "qulub",
-                "مشكلة" to "mushkilah",
-                "إزيك" to "ezzayyak",
-                "محمد" to "Muhammad",
-                "أحمد" to "Ahmad",
-                "وأحمد" to "wa-Ahmad",
-                "علي" to "Ali",
-            ),
-        )
-    }
+private val commonWords: Map<String, String>
+    get() = DataTables.map("Arabic.commonWords")
 
-private val diacriticSet =
-    setOf('\u064e', '\u064f', '\u0650', '\u064b', '\u064c', '\u064d', '\u0652', '\u0651', '\u0670')
-private val vowelMarkSet =
-    setOf('\u064e', '\u064f', '\u0650', '\u064b', '\u064c', '\u064d', '\u0670')
+private val diacriticSet: Set<Char>
+    get() = DataTables.charSet("Arabic.diacriticSet")
+
+private val vowelMarkSet: Set<Char>
+    get() = DataTables.charSet("Arabic.vowelMarkSet")
 
 private fun vowelSound(mark: Char?): String =
     when (mark) {
@@ -421,59 +47,18 @@ private fun vowelSound(mark: Char?): String =
         else -> ""
     }
 
-private val nonPrefixedExceptions =
-    setOf(
-        "واجب",
-        "واجبة",
-        "واحد",
-        "واحدة",
-        "واسع",
-        "واسعة",
-        "وارد",
-        "واردة",
-        "وادي",
-        "والد",
-        "والدة",
-        "والي",
-        "وادع",
-        "واقع",
-        "واثق",
-        "واضح",
-        "باسم",
-        "بارك",
-        "بارد",
-        "باردة",
-        "بسيط",
-        "بسيطة",
-        "بعيد",
-        "بعيدة",
-        "بديع",
-        "بديل",
-        "باقي",
-        "بيت",
-        "بحر",
-        "بشر",
-        "بشرى",
-        "فارس",
-        "فاتح",
-        "فاخر",
-        "فائق",
-        "فريد",
-        "فرح",
-        "فرحان",
-        "كامل",
-        "كاملة",
-        "كبير",
-        "كبيرة",
-        "كريم",
-        "كريمة",
-        "كثير",
-        "كثيرة",
-    )
+private val nonPrefixedExceptions: Set<String>
+    get() = DataTables.set("Arabic.nonPrefixedExceptions")
+
+private val articlePrefixes: List<Pair<String, String>>
+    get() = DataTables.pairs("Arabic.articlePrefixes")
+private val alifVowels: Set<Char>
+    get() = DataTables.charSet("Arabic.alifVowels")
+
 private val tatweelRegex = Regex("[\u0640]")
 private val decomposedHamzaRegex = Regex("([اوي])([\u064b-\u0652\u0670]*)([\u0653-\u0655])")
 
-private fun Char?.isArabicVowelOrAlif(): Boolean = this != null && this in "اأإآٱ "
+private fun Char?.isArabicVowelOrAlif(): Boolean = this != null && this in alifVowels
 
 private fun Char?.isConsonant(): Boolean = this != null && this in consonantRoman
 
@@ -482,6 +67,7 @@ private fun isArabicChar(c: Char): Boolean =
         (c.isLetter() || c.category == CharCategory.NON_SPACING_MARK)
 
 internal fun romanizeArabic(text: String): String {
+    if (!DataTables.isReady) return text
     if (text.isBlank()) return text
 
     val normalized =
@@ -498,7 +84,7 @@ internal fun romanizeArabic(text: String): String {
                         else -> return@replace match.value
                     }
                 composed + match.groupValues[2]
-            }.map { arabicIndicDigits[it] ?: it }
+            }.map { arabicIndicDigits[it] ?: it.toString() }
             .joinToString("")
 
     val tokens = mutableListOf<String>()
@@ -552,8 +138,6 @@ private fun romanizeArabicWord(
     if (depth >= MAX_PREFIX_DEPTH) return romanizeArabicWordBase(cleanWord, hasNextWord)
     val unvoweled = cleanWord.filter { it !in '\u064b'..'\u0652' && it != '\u0670' }
 
-    if (cleanWord == "الله") return "allah"
-
     commonWords[unvoweled]?.let { if (cleanWord == unvoweled) return it }
 
     checkArticleAndPrepositions(cleanWord)?.let { (prefixRom, remainder) ->
@@ -578,17 +162,7 @@ private fun romanizeArabicWord(
 }
 
 private fun checkArticleAndPrepositions(cleanWord: String): Pair<String, String>? {
-    val prefixes =
-        listOf(
-            "بال" to "bi",
-            "فال" to "fa",
-            "كال" to "ka",
-            "لل" to "li",
-            "وال" to "wa",
-            "ال" to "",
-        )
-
-    for ((pref, prepRom) in prefixes) {
+    for ((pref, prepRom) in articlePrefixes) {
         if (cleanWord.startsWith(pref) && cleanWord.length > pref.length) {
             var remainder = cleanWord.substring(pref.length)
             val idx = remainder.indexOfFirst { it in '\u0621'..'\u064a' }
