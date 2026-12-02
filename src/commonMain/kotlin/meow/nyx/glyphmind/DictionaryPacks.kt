@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package meow.nyx.glyphmind
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
@@ -24,6 +25,13 @@ data class DictionaryPack(
 }
 
 object Dictionaries {
+    val core =
+        DictionaryPack(
+            "core-v2",
+            "https://github.com/nyxiereal/glyphmind/releases/download/dict-v2/core.gmd",
+            706349,
+            "0829fe3116cf0b04f490fc249ba552c54b4b203f40cb06aad5280d6264d7adfd",
+        )
     val japanese =
         DictionaryPack(
             "japanese-v1",
@@ -53,6 +61,7 @@ class DictionaryPacks internal constructor(
 
     private val fileSystem = SystemFileSystem
     private val root = Path(storageDirectory)
+    internal val coreReady = MutableStateFlow(false)
 
     fun readInstalled(pack: DictionaryPack): ByteArray? =
         try {

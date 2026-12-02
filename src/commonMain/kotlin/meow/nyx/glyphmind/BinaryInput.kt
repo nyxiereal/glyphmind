@@ -17,6 +17,13 @@ internal class BinaryInput(
 
     fun readChar(): Char = readUnsignedShort().toChar()
 
+    val remaining: Int get() = bytes.size - position
+
+    fun readBytes(length: Int): ByteArray {
+        require(length in 0..remaining)
+        return bytes.copyOfRange(position, position + length).also { position += length }
+    }
+
     fun readUTF(): String {
         val length = readUnsignedShort()
         require(length <= bytes.size - position)

@@ -15,12 +15,11 @@ internal val testRomanizer =
     LyricsRomanizer(
         DictionaryPacks("build/test-installed", { pack ->
             fixtureBytes(
-                if (pack ==
-                    Dictionaries.japanese
-                ) {
-                    "japanese.gjp"
-                } else {
-                    "mandarin.bin"
+                when (pack) {
+                    Dictionaries.core -> "core.gmd"
+                    Dictionaries.japanese -> "japanese.gjp"
+                    Dictionaries.mandarin -> "mandarin.bin"
+                    else -> error("Unknown fixture pack")
                 },
             )
         }),

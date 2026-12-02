@@ -42,6 +42,11 @@ class LyricsRomanizerTest {
     }
 
     @Test
+    fun readsFurusatoCompoundAsKobuna() {
+        assertEquals("kobuna tsuri shi", testRomanizer.romanizeJapanese("小鮒釣りし"))
+    }
+
+    @Test
     fun japaneseLyricsContextDisambiguatesKanjiOnlyLineWhenChineseIsEnabled() =
         runBlocking {
             val words = listOf(WordTimestamp("君", 0.0, 1.0))

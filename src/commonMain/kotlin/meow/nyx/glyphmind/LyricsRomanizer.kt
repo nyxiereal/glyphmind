@@ -15,6 +15,10 @@ import kotlinx.coroutines.withContext
 class LyricsRomanizer(
     private val dictionaries: DictionaryPacks? = null,
 ) {
+    private fun ensureData(): Boolean = DataTables.isReady || dictionaries?.let(DataTables::loadInstalled) == true
+
+    private fun containsKana(text: String): Boolean = text.any { it in '\u3040'..'\u30ff' || it in '\uff66'..'\uff9f' }
+
     private val preparationMutex = Mutex()
     private val japanese = MutableStateFlow<JapaneseDictionary?>(null)
     private val mandarin = MutableStateFlow<MandarinTable?>(null)
@@ -33,14 +37,16 @@ class LyricsRomanizer(
         return mandarin.value
     }
 
-    /** Downloads only packs needed by enabled romanization. Failed downloads leave rules usable. */
+    /** Downloads packs needed by enabled romanization. Install failures propagate to the host. */
     suspend fun prepareDictionariesIfNeeded(
         fullText: String,
         enabledLanguages: Set<String>,
     ): Boolean =
         preparationMutex.withLock {
-            val packs = requiredDictionaries(fullText, enabledLanguages)
             val store = dictionaries ?: return@withLock false
+            if (requiredDictionaries(fullText, enabledLanguages).isEmpty()) return@withLock false
+            DataTables.prepare(store)
+            val packs = requiredDictionaries(fullText, enabledLanguages)
             for (pack in packs) {
                 if (pack == Dictionaries.japanese && japanese.value == null) japanese.value = JapaneseDictionary(store.install(pack))
                 if (pack == Dictionaries.mandarin && mandarin.value == null) mandarin.value = MandarinTable(store.install(pack))
@@ -53,24 +59,49 @@ class LyricsRomanizer(
         enabledLanguages: Set<String>,
     ): Set<DictionaryPack> =
         buildSet {
+            val needsCore =
+                fullText.any { char ->
+                    when (val script = romanizationScript(char)) {
+                        "CJK" -> "Japanese" in enabledLanguages || "Chinese" in enabledLanguages
+                        "Cyrillic" -> enabledLanguages.any { it in cyrillicLanguages }
+                        else -> script != null && script in enabledLanguages
+                    }
+                } || (containsJapaneseKanji(fullText) && ("Japanese" in enabledLanguages || "Chinese" in enabledLanguages))
+            if (needsCore) add(Dictionaries.core)
             val prefersJapanese = prefersJapaneseHanReading(fullText, enabledLanguages)
             fullText.lineSequence().forEach { line ->
-                if (usesJapaneseReading(line, enabledLanguages, prefersJapanese)) {
-                    add(Dictionaries.japanese)
-                } else if ("Chinese" in enabledLanguages && containsJapaneseKanji(line)) {
-                    add(Dictionaries.mandarin)
+                romanizeScriptRuns(normalizeKana(line)) { part, _ ->
+                    if (usesJapaneseReading(part, enabledLanguages, prefersJapanese)) {
+                        add(Dictionaries.japanese)
+                    } else if ("Chinese" in enabledLanguages && containsJapaneseKanji(part)) {
+                        add(Dictionaries.mandarin)
+                    }
+                    part
                 }
             }
         }
 
-    fun romanizeMandarin(text: String): String = installedMandarin()?.romanize(text) ?: text
+    fun romanizeMandarin(text: String): String = if (ensureData()) installedMandarin()?.romanize(text) ?: text else text
 
     fun romanizeJapanese(text: String): String {
-        if (text.isBlank()) return text
-        val tokenizer = installedJapanese() ?: return if (containsJapaneseKanji(text)) text else romanizeKana(text)
-        val tokens = tokenizer.tokenize(text)
+        if (text.isBlank() || !ensureData()) return text
+        val normalized = normalizeKana(text)
+        val tokenizer = installedJapanese() ?: return if (containsJapaneseKanji(normalized)) text else romanizeKana(normalized)
+        if (!containsJapaneseKanji(normalized) && normalized.contains('ヴ')) return romanizeKana(normalized)
+        val tokens = tokenizer.tokenize(normalized)
+        var skipUntil = 0
         val readings =
             tokens.mapIndexedNotNull { i, token ->
+                if (i < skipUntil) return@mapIndexedNotNull null
+                for ((surface, reading) in DataTables.map("Lyrics.japaneseCompounds")) {
+                    var end = i
+                    val joinedSurface = StringBuilder()
+                    while (end < tokens.size && joinedSurface.length < surface.length) joinedSurface.append(tokens[end++].surface)
+                    if (joinedSurface.toString() == surface) {
+                        skipUntil = end
+                        return@mapIndexedNotNull reading
+                    }
+                }
                 if (token.surface == "人" && personCounterReading(tokens, i - 1) != null) return@mapIndexedNotNull null
                 personCounterReading(tokens, i)?.let { return@mapIndexedNotNull it }
                 if (token.reading.isBlank() && containsJapaneseKanji(token.surface)) return text
@@ -98,402 +129,28 @@ class LyricsRomanizer(
         if (tokens.getOrNull(index + 1)?.surface != "人") return null
         val previous = tokens.getOrNull(index - 1)?.surface?.lastOrNull()
         if (previous != null && previous in japaneseNumerals) return null
-        return when (tokens.getOrNull(index)?.surface) {
-            "一", "1", "１" -> "ヒトリ"
-            "二", "2", "２" -> "フタリ"
-            else -> null
-        }
+        return DataTables.map("Lyrics.personCounters")[tokens.getOrNull(index)?.surface]
     }
 
-    private val japaneseNumerals = "〇一二三四五六七八九十百千万億兆0123456789０１２３４５６７８９"
+    private val japaneseNumerals: String get() = DataTables.string("Lyrics.japaneseNumerals")
 
     private val maxAlignmentCells = 250_000L
-    private val kana =
-        mapOf(
-            "あ" to "a",
-            "い" to "i",
-            "う" to "u",
-            "え" to "e",
-            "お" to "o",
-            "か" to "ka",
-            "き" to "ki",
-            "く" to "ku",
-            "け" to "ke",
-            "こ" to "ko",
-            "さ" to "sa",
-            "し" to "shi",
-            "す" to "su",
-            "せ" to "se",
-            "そ" to "so",
-            "た" to "ta",
-            "ち" to "chi",
-            "つ" to "tsu",
-            "て" to "te",
-            "と" to "to",
-            "な" to "na",
-            "に" to "ni",
-            "ぬ" to "nu",
-            "ね" to "ne",
-            "の" to "no",
-            "は" to "ha",
-            "ひ" to "hi",
-            "ふ" to "fu",
-            "へ" to "he",
-            "ほ" to "ho",
-            "ま" to "ma",
-            "み" to "mi",
-            "む" to "mu",
-            "め" to "me",
-            "も" to "mo",
-            "や" to "ya",
-            "ゆ" to "yu",
-            "よ" to "yo",
-            "ら" to "ra",
-            "り" to "ri",
-            "る" to "ru",
-            "れ" to "re",
-            "ろ" to "ro",
-            "わ" to "wa",
-            "を" to "wo",
-            "ん" to "n",
-            "が" to "ga",
-            "ぎ" to "gi",
-            "ぐ" to "gu",
-            "げ" to "ge",
-            "ご" to "go",
-            "ざ" to "za",
-            "じ" to "ji",
-            "ず" to "zu",
-            "ぜ" to "ze",
-            "ぞ" to "zo",
-            "だ" to "da",
-            "ぢ" to "ji",
-            "づ" to "zu",
-            "で" to "de",
-            "ど" to "do",
-            "ば" to "ba",
-            "び" to "bi",
-            "ぶ" to "bu",
-            "べ" to "be",
-            "ぼ" to "bo",
-            "ぱ" to "pa",
-            "ぴ" to "pi",
-            "ぷ" to "pu",
-            "ぺ" to "pe",
-            "ぽ" to "po",
-            "きゃ" to "kya",
-            "きゅ" to "kyu",
-            "きょ" to "kyo",
-            "しゃ" to "sha",
-            "しゅ" to "shu",
-            "しょ" to "sho",
-            "ちゃ" to "cha",
-            "ちゅ" to "chu",
-            "ちょ" to "cho",
-            "にゃ" to "nya",
-            "にゅ" to "nyu",
-            "にょ" to "nyo",
-            "ひゃ" to "hya",
-            "ひゅ" to "hyu",
-            "ひょ" to "hyo",
-            "みゃ" to "mya",
-            "みゅ" to "myu",
-            "みょ" to "myo",
-            "りゃ" to "rya",
-            "りゅ" to "ryu",
-            "りょ" to "ryo",
-            "ぎゃ" to "gya",
-            "ぎゅ" to "gyu",
-            "ぎょ" to "gyo",
-            "じゃ" to "ja",
-            "じゅ" to "ju",
-            "じょ" to "jo",
-            "ぢゃ" to "ja",
-            "ぢゅ" to "ju",
-            "ぢょ" to "jo",
-            "びゃ" to "bya",
-            "びゅ" to "byu",
-            "びょ" to "byo",
-            "ぴゃ" to "pya",
-            "ぴゅ" to "pyu",
-            "ぴょ" to "pyo",
-            "ふぁ" to "fa",
-            "ふぃ" to "fi",
-            "ふぇ" to "fe",
-            "ふぉ" to "fo",
-            "てぃ" to "ti",
-            "でぃ" to "di",
-            "とぅ" to "tu",
-            "どぅ" to "du",
-            "うぃ" to "wi",
-            "うぇ" to "we",
-            "うぉ" to "wo",
-            "ゔぁ" to "va",
-            "ゔぃ" to "vi",
-            "ゔ" to "v",
-            "ゔぇ" to "ve",
-            "ゔぉ" to "vo",
-            "ぁ" to "a",
-            "ぃ" to "i",
-            "ぅ" to "u",
-            "ぇ" to "e",
-            "ぉ" to "o",
-        )
+    private val kana: Map<String, String> get() = DataTables.map("Lyrics.kana")
 
-    private val cyrillic =
-        mapOf(
-            'А' to "A",
-            'а' to "a",
-            'Б' to "B",
-            'б' to "b",
-            'В' to "V",
-            'в' to "v",
-            'Г' to "G",
-            'г' to "g",
-            'Д' to "D",
-            'д' to "d",
-            'Е' to "E",
-            'е' to "e",
-            'Ё' to "Yo",
-            'ё' to "yo",
-            'Ж' to "Zh",
-            'ж' to "zh",
-            'З' to "Z",
-            'з' to "z",
-            'И' to "I",
-            'и' to "i",
-            'Й' to "Y",
-            'й' to "y",
-            'К' to "K",
-            'к' to "k",
-            'Л' to "L",
-            'л' to "l",
-            'М' to "M",
-            'м' to "m",
-            'Н' to "N",
-            'н' to "n",
-            'О' to "O",
-            'о' to "o",
-            'П' to "P",
-            'п' to "p",
-            'Р' to "R",
-            'р' to "r",
-            'С' to "S",
-            'с' to "s",
-            'Т' to "T",
-            'т' to "t",
-            'У' to "U",
-            'у' to "u",
-            'Ф' to "F",
-            'ф' to "f",
-            'Х' to "Kh",
-            'х' to "kh",
-            'Ц' to "Ts",
-            'ц' to "ts",
-            'Ч' to "Ch",
-            'ч' to "ch",
-            'Ш' to "Sh",
-            'ш' to "sh",
-            'Щ' to "Shch",
-            'щ' to "shch",
-            'Ы' to "Y",
-            'ы' to "y",
-            'Э' to "E",
-            'э' to "e",
-            'Ю' to "Yu",
-            'ю' to "yu",
-            'Я' to "Ya",
-            'я' to "ya",
-            'Є' to "Ye",
-            'є' to "ye",
-            'І' to "I",
-            'і' to "i",
-            'Ї' to "Yi",
-            'ї' to "yi",
-            'Ґ' to "G",
-            'ґ' to "g",
-            'Љ' to "Lj",
-            'љ' to "lj",
-            'Њ' to "Nj",
-            'њ' to "nj",
-            'Ћ' to "C",
-            'ћ' to "c",
-            'Џ' to "Dz",
-            'џ' to "dz",
-            'Ђ' to "Dj",
-            'ђ' to "dj",
-        )
+    private val cyrillic: Map<Char, String> get() = DataTables.chars("Lyrics.cyrillic")
 
-    private val devanagari =
-        mapOf(
-            'अ' to "a",
-            'आ' to "aa",
-            'इ' to "i",
-            'ई' to "ii",
-            'उ' to "u",
-            'ऊ' to "uu",
-            'ए' to "e",
-            'ऐ' to "ai",
-            'ओ' to "o",
-            'औ' to "au",
-            'क' to "ka",
-            'ख' to "kha",
-            'ग' to "ga",
-            'घ' to "gha",
-            'च' to "cha",
-            'छ' to "chha",
-            'ज' to "ja",
-            'झ' to "jha",
-            'ट' to "ta",
-            'ठ' to "tha",
-            'ड' to "da",
-            'ढ' to "dha",
-            'त' to "ta",
-            'थ' to "tha",
-            'द' to "da",
-            'ध' to "dha",
-            'न' to "na",
-            'प' to "pa",
-            'फ' to "pha",
-            'ब' to "ba",
-            'भ' to "bha",
-            'म' to "ma",
-            'य' to "ya",
-            'र' to "ra",
-            'ल' to "la",
-            'व' to "va",
-            'श' to "sha",
-            'ष' to "sha",
-            'स' to "sa",
-            'ह' to "ha",
-            'ा' to "a",
-            'ि' to "i",
-            'ी' to "ii",
-            'ु' to "u",
-            'ू' to "uu",
-            'े' to "e",
-            'ै' to "ai",
-            'ो' to "o",
-            'ौ' to "au",
-            'ं' to "n",
-            'ः' to "h",
-            'ँ' to "n",
-            '्' to "",
-        )
-
-    private val gurmukhi =
-        mapOf(
-            'ਅ' to "a",
-            'ਆ' to "aa",
-            'ਇ' to "i",
-            'ਈ' to "ii",
-            'ਉ' to "u",
-            'ਊ' to "uu",
-            'ਏ' to "e",
-            'ਐ' to "ai",
-            'ਓ' to "o",
-            'ਔ' to "au",
-            'ਕ' to "ka",
-            'ਖ' to "kha",
-            'ਗ' to "ga",
-            'ਘ' to "gha",
-            'ਚ' to "cha",
-            'ਛ' to "chha",
-            'ਜ' to "ja",
-            'ਝ' to "jha",
-            'ਟ' to "ta",
-            'ਠ' to "tha",
-            'ਡ' to "da",
-            'ਢ' to "dha",
-            'ਤ' to "ta",
-            'ਥ' to "tha",
-            'ਦ' to "da",
-            'ਧ' to "dha",
-            'ਨ' to "na",
-            'ਪ' to "pa",
-            'ਫ' to "pha",
-            'ਬ' to "ba",
-            'ਭ' to "bha",
-            'ਮ' to "ma",
-            'ਯ' to "ya",
-            'ਰ' to "ra",
-            'ਲ' to "la",
-            'ਵ' to "va",
-            'ਸ' to "sa",
-            'ਹ' to "ha",
-            'ਾ' to "a",
-            'ਿ' to "i",
-            'ੀ' to "ii",
-            'ੁ' to "u",
-            'ੂ' to "uu",
-            'ੇ' to "e",
-            'ੈ' to "ai",
-            'ੋ' to "o",
-            'ੌ' to "au",
-            'ੰ' to "n",
-            'ਂ' to "n",
-            '੍' to "",
-        )
-
-    fun stripAccents(text: String): String =
-        text
-            .map { character ->
-                when (character) {
-                    'à', 'á', 'â', 'ã', 'ä', 'å', 'ā', 'ă', 'ą', 'ǎ' -> 'a'
-                    'À', 'Á', 'Â', 'Ã', 'Ä', 'Å', 'Ā', 'Ă', 'Ą', 'Ǎ' -> 'A'
-                    'ç', 'ć', 'ĉ', 'ċ', 'č' -> 'c'
-                    'Ç', 'Ć', 'Ĉ', 'Ċ', 'Č' -> 'C'
-                    'ď', 'đ' -> 'd'
-                    'Ď', 'Đ' -> 'D'
-                    'è', 'é', 'ê', 'ë', 'ē', 'ĕ', 'ė', 'ę', 'ě' -> 'e'
-                    'È', 'É', 'Ê', 'Ë', 'Ē', 'Ĕ', 'Ė', 'Ę', 'Ě' -> 'E'
-                    'ĝ', 'ğ', 'ġ', 'ģ' -> 'g'
-                    'Ĝ', 'Ğ', 'Ġ', 'Ģ' -> 'G'
-                    'ĥ', 'ħ' -> 'h'
-                    'Ĥ', 'Ħ' -> 'H'
-                    'ì', 'í', 'î', 'ï', 'ĩ', 'ī', 'ĭ', 'į', 'ı', 'ǐ' -> 'i'
-                    'Ì', 'Í', 'Î', 'Ï', 'Ĩ', 'Ī', 'Ĭ', 'Į', 'İ', 'Ǐ' -> 'I'
-                    'ĵ' -> 'j'
-                    'Ĵ' -> 'J'
-                    'ķ' -> 'k'
-                    'Ķ' -> 'K'
-                    'ĺ', 'ļ', 'ľ', 'ŀ', 'ł' -> 'l'
-                    'Ĺ', 'Ļ', 'Ľ', 'Ŀ', 'Ł' -> 'L'
-                    'ñ', 'ń', 'ņ', 'ň' -> 'n'
-                    'Ñ', 'Ń', 'Ņ', 'Ň' -> 'N'
-                    'ò', 'ó', 'ô', 'õ', 'ö', 'ø', 'ō', 'ŏ', 'ő', 'ǒ' -> 'o'
-                    'Ò', 'Ó', 'Ô', 'Õ', 'Ö', 'Ø', 'Ō', 'Ŏ', 'Ő', 'Ǒ' -> 'O'
-                    'ŕ', 'ŗ', 'ř' -> 'r'
-                    'Ŕ', 'Ŗ', 'Ř' -> 'R'
-                    'ś', 'ŝ', 'ş', 'š' -> 's'
-                    'Ś', 'Ŝ', 'Ş', 'Š' -> 'S'
-                    'ţ', 'ť', 'ŧ' -> 't'
-                    'Ţ', 'Ť', 'Ŧ' -> 'T'
-                    'ù', 'ú', 'û', 'ü', 'ũ', 'ū', 'ŭ', 'ů', 'ű', 'ų', 'ǔ', 'ǘ', 'ǚ', 'ǜ' -> 'u'
-                    'Ù', 'Ú', 'Û', 'Ü', 'Ũ', 'Ū', 'Ŭ', 'Ů', 'Ű', 'Ų', 'Ǔ', 'Ǚ', 'Ǜ' -> 'U'
-                    'ŵ' -> 'w'
-                    'Ŵ' -> 'W'
-                    'ý', 'ÿ', 'ŷ' -> 'y'
-                    'Ý', 'Ÿ', 'Ŷ' -> 'Y'
-                    'ź', 'ż', 'ž' -> 'z'
-                    'Ź', 'Ż', 'Ž' -> 'Z'
-                    else -> character
-                }
-            }.joinToString("")
+    fun stripAccents(text: String): String {
+        if (!ensureData()) return text
+        val accents = DataTables.chars("Lyrics.accents")
+        return text.map { accents[it] ?: it.toString() }.joinToString("")
+    }
 
     fun romanizeIsolatedWord(text: String): String {
-        if (text.isBlank()) return text
+        if (text.isBlank() || !ensureData()) return text
+        val enabledLanguages = cyrillicLanguages + setOf("Japanese", "Chinese", "Korean", "Arabic", "Hindi", "Punjabi", "Thai")
         val raw =
-            when {
-                text.any { it in '\u3040'..'\u30ff' } -> romanizeJapanese(text)
-                text.any { it in '\u3400'..'\u9fff' } -> romanizeMandarin(text)
-                text.any { it in '\uac00'..'\ud7a3' } -> romanizeHangul(text)
-                text.any { it in '\u0600'..'\u06ff' } -> romanizeArabic(text)
-                text.any { it in '\u0900'..'\u097f' } -> transliterate(text, devanagari)
-                text.any { it in '\u0a00'..'\u0a7f' } -> transliterate(text, gurmukhi)
-                text.any { it in '\u0400'..'\u04ff' } -> transliterate(text, cyrillic)
-                text.any { it in '\u0e00'..'\u0e7f' } -> romanizeThai(text)
-                else -> text
+            romanizeScriptRuns(normalizeKana(text)) { part, _ ->
+                romanizeLine(text, part, enabledLanguages, detectionText = part) ?: part
             }.ifBlank { text }
         return stripAccents(raw)
     }
@@ -502,19 +159,14 @@ class LyricsRomanizer(
         fullText: String,
         enabledLanguages: Set<String>,
         prepare: suspend () -> Boolean = {
-            dictionaries?.install(Dictionaries.japanese)?.let {
-                japanese.value = JapaneseDictionary(it)
+            dictionaries?.let { store ->
+                DataTables.prepare(store)
+                japanese.value = JapaneseDictionary(store.install(Dictionaries.japanese))
                 true
             } ?: false
         },
     ): Boolean {
-        val prefersJapaneseHan = prefersJapaneseHanReading(fullText, enabledLanguages)
-        val needsDictionary =
-            fullText.lineSequence().any { line ->
-                usesJapaneseReading(line, enabledLanguages, prefersJapaneseHan) &&
-                    (containsJapaneseKanji(line) || line.any { it in '\u3040'..'\u30ff' })
-            }
-        if (!needsDictionary) {
+        if (Dictionaries.japanese !in requiredDictionaries(fullText, enabledLanguages)) {
             return false
         }
         return prepare()
@@ -527,7 +179,7 @@ class LyricsRomanizer(
     ): Boolean =
         "Japanese" in enabledLanguages &&
             (
-                line.any { it in '\u3040'..'\u30ff' } ||
+                containsKana(line) ||
                     (
                         containsJapaneseKanji(line) &&
                             when {
@@ -535,14 +187,14 @@ class LyricsRomanizer(
                                     true
                                 }
 
-                                line.count(Char::isLetter) < 3 -> {
+                                line.count(Char::isLetter) < 2 -> {
                                     prefersJapaneseHan
                                 }
 
                                 else -> {
                                     when (LanguageDetector.detect(line).language) {
                                         "ja" -> true
-                                        "zh-Hans", "zh-Hant" -> false
+                                        "zh", "zh-Hans", "zh-Hant" -> false
                                         else -> prefersJapaneseHan
                                     }
                                 }
@@ -557,52 +209,113 @@ class LyricsRomanizer(
         cyrillicByLine: Boolean,
     ): String? =
         withContext(Dispatchers.Default) {
-            val detectionText = if (cyrillicByLine) line else fullText
-            val hasCjk = containsJapaneseKanji(line)
-            val isJapanese = usesJapaneseReading(line, enabledLanguages, prefersJapaneseHanReading(fullText, enabledLanguages))
-            val isChinese = !isJapanese && "Chinese" in enabledLanguages && hasCjk
-
-            when {
-                isJapanese -> {
-                    romanizeJapanese(line)
-                }
-
-                isChinese -> {
-                    romanizeMandarin(line)
-                }
-
-                "Korean" in enabledLanguages && line.any { it in '\uac00'..'\ud7a3' } -> {
-                    romanizeHangul(line)
-                }
-
-                "Arabic" in enabledLanguages && line.any { it in '\u0600'..'\u06ff' } -> {
-                    romanizeArabic(line)
-                }
-
-                "Hindi" in enabledLanguages && line.any { it in '\u0900'..'\u097f' } -> {
-                    transliterate(line, devanagari)
-                }
-
-                "Punjabi" in enabledLanguages && line.any { it in '\u0a00'..'\u0a7f' } -> {
-                    transliterate(line, gurmukhi)
-                }
-
-                "Thai" in enabledLanguages && line.any { it in '\u0e00'..'\u0e7f' } -> {
-                    romanizeThai(line)
-                }
-
-                enabledLanguages.any { it in cyrillicLanguages } && detectionText.any { it in '\u0400'..'\u04ff' } -> {
-                    transliterate(
-                        line,
-                        cyrillic,
-                    )
-                }
-
-                else -> {
-                    null
-                }
-            }?.takeIf { it.isNotBlank() && it != line }
+            if (!ensureData()) return@withContext null
+            val input = if ("Japanese" in enabledLanguages) normalizeKana(line) else line
+            romanizeScriptRuns(input) { part, _ ->
+                romanizeLine(fullText, part, enabledLanguages, detectionText = if (cyrillicByLine) line else fullText) ?: part
+            }.takeIf { it.isNotBlank() && it != line }
         }
+
+    private fun romanizeLine(
+        fullText: String,
+        line: String,
+        enabledLanguages: Set<String>,
+        detectionText: String,
+    ): String? {
+        val hasCjk = containsJapaneseKanji(line)
+        val isJapanese = usesJapaneseReading(line, enabledLanguages, prefersJapaneseHanReading(fullText, enabledLanguages))
+        val isChinese = !isJapanese && "Chinese" in enabledLanguages && hasCjk
+
+        return when {
+            isJapanese -> {
+                romanizeJapanese(line)
+            }
+
+            isChinese -> {
+                romanizeMandarin(line)
+            }
+
+            "Korean" in enabledLanguages && line.any { it in '\uac00'..'\ud7a3' || it in '\u1100'..'\u11ff' } -> {
+                romanizeHangul(line)
+            }
+
+            "Arabic" in enabledLanguages && line.any { it in '\u0600'..'\u06ff' } -> {
+                romanizeArabic(line)
+            }
+
+            "Hindi" in enabledLanguages && line.any { it in '\u0900'..'\u097f' } -> {
+                romanizeIndic(line, punjabi = false)
+            }
+
+            "Punjabi" in enabledLanguages && line.any { it in '\u0a00'..'\u0a7f' } -> {
+                romanizeIndic(line, punjabi = true)
+            }
+
+            "Thai" in enabledLanguages && line.any { it in '\u0e00'..'\u0e7f' } -> {
+                romanizeThai(line)
+            }
+
+            enabledLanguages.any { it in cyrillicLanguages } && detectionText.any { it in '\u0400'..'\u04ff' } -> {
+                romanizeCyrillic(line, detectionText, enabledLanguages)
+            }
+
+            else -> {
+                null
+            }
+        }?.takeIf { it.isNotBlank() && it != line }
+    }
+
+    private fun romanizationScript(char: Char): String? =
+        when (char.code) {
+            in 0x3040..0x30ff, in 0x3400..0x9fff, in 0xf900..0xfaff, in 0xff66..0xff9f -> "CJK"
+            in 0xac00..0xd7a3, in 0x1100..0x11ff -> "Korean"
+            in 0x0600..0x06ff -> "Arabic"
+            in 0x0900..0x097f -> "Hindi"
+            in 0x0a00..0x0a7f -> "Punjabi"
+            in 0x0e00..0x0e7f -> "Thai"
+            in 0x0400..0x052f -> "Cyrillic"
+            else -> if (char.isLetter()) "Other" else null
+        }
+
+    private fun romanizationRuns(text: String): List<IntRange> {
+        val scripts = text.mapNotNull(::romanizationScript).filterNot { it == "Other" }.toSet()
+        val mixedCjkPassages = "CJK" in scripts && text.any { it in "。！？!?;；\n" } && normalizeKana(text).any { it in '\u3040'..'\u30ff' }
+        if (scripts.size < 2 && !mixedCjkPassages) return listOf(text.indices)
+        return buildList {
+            var start = 0
+            var script: String? = null
+
+            fun appendRun(end: Int) {
+                if (start < end) add(start until end)
+                start = end
+            }
+            for (index in text.indices) {
+                if (mixedCjkPassages && text[index] in "。！？!?;；\n") {
+                    appendRun(index + 1)
+                    script = null
+                    continue
+                }
+                val next = romanizationScript(text[index]) ?: continue
+                if (script != null && next != script) appendRun(index)
+                script = next
+            }
+            appendRun(text.length)
+        }
+    }
+
+    private fun romanizeScriptRuns(
+        text: String,
+        convert: (String, Int) -> String,
+    ): String {
+        val runs = romanizationRuns(text)
+        if (runs.size == 1) return convert(text, 0)
+        return runs.joinToString("") { range ->
+            val part = text.substring(range)
+            val leading = part.takeWhile(Char::isWhitespace)
+            leading + convert(part.trim(), range.first + leading.length) +
+                if (part.isNotBlank()) part.takeLastWhile(Char::isWhitespace) else ""
+        }
+    }
 
     suspend fun romanizeWords(
         fullText: String,
@@ -613,38 +326,59 @@ class LyricsRomanizer(
     ): Pair<String, List<WordTimestamp>>? =
         withContext(Dispatchers.Default) {
             if (words.isEmpty()) return@withContext null
-            val lineToProcess = words.joinToString("") { it.text + if (it.hasTrailingSpace) " " else "" }.trim().ifBlank { line }
-            val detectionText = if (cyrillicByLine) lineToProcess else fullText
+            val sourceText = words.joinToString("") { it.text + if (it.hasTrailingSpace) " " else "" }
+            val lineToProcess = sourceText.trim().ifBlank { line }
             val lineRoman = romanize(fullText, lineToProcess, enabledLanguages, cyrillicByLine) ?: return@withContext null
 
-            val hasCjk = containsJapaneseKanji(lineToProcess)
-            val isJapanese = usesJapaneseReading(lineToProcess, enabledLanguages, prefersJapaneseHanReading(fullText, enabledLanguages))
-            val isChinese = !isJapanese && "Chinese" in enabledLanguages && hasCjk
-            val isKorean = "Korean" in enabledLanguages && lineToProcess.any { it in '\uac00'..'\ud7a3' }
-            val isArabic = "Arabic" in enabledLanguages && lineToProcess.any { it in '\u0600'..'\u06ff' }
-            val isHindi = "Hindi" in enabledLanguages && lineToProcess.any { it in '\u0900'..'\u097f' }
-            val isPunjabi = "Punjabi" in enabledLanguages && lineToProcess.any { it in '\u0a00'..'\u0a7f' }
-            val isThai = "Thai" in enabledLanguages && lineToProcess.any { it in '\u0e00'..'\u0e7f' }
-            val isCyrillic = enabledLanguages.any { it in cyrillicLanguages } && detectionText.any { it in '\u0400'..'\u04ff' }
+            val prefersJapanese = prefersJapaneseHanReading(fullText, enabledLanguages)
+            val isJapanese = usesJapaneseReading(normalizeKana(lineToProcess), enabledLanguages, prefersJapanese)
+            val guideTexts = normalizeTimedKana(words, "Japanese" in enabledLanguages)
+            val guideSource = guideTexts.mapIndexed { i, text -> text + if (words[i].hasTrailingSpace) " " else "" }.joinToString("")
+            val passages = romanizationRuns(guideSource).map { it to guideSource.substring(it) }
 
-            fun romanizeWord(text: String): String =
-                when {
-                    isJapanese -> romanizeJapanese(text)
-                    isChinese -> romanizeMandarin(text)
-                    isKorean -> romanizeHangul(text)
-                    isArabic -> romanizeArabic(text)
-                    isHindi -> transliterate(text, devanagari)
-                    isPunjabi -> transliterate(text, gurmukhi)
-                    isThai -> romanizeThai(text)
-                    isCyrillic -> transliterate(text, cyrillic)
-                    else -> text
-                }.ifBlank { text }
+            var sourceOffset = 0
+            val isolatedGuides =
+                words
+                    .mapIndexed { wordIndex, word ->
+                        val wordOffset = sourceOffset
+                        val wordEnd = wordOffset + guideTexts[wordIndex].length
+                        sourceOffset = wordEnd + if (word.hasTrailingSpace) 1 else 0
+                        passages.joinToString("") { (range, passage) ->
+                            val start = maxOf(wordOffset, range.first)
+                            val end = minOf(wordEnd, range.last + 1)
+                            if (start >= end) return@joinToString ""
+                            val part = guideSource.substring(start, end)
+                            val leading = part.takeWhile(Char::isWhitespace)
+                            val trailing = if (part.isNotBlank()) part.takeLastWhile(Char::isWhitespace) else ""
+                            val content = part.trim()
+                            val japanesePassage = usesJapaneseReading(passage, enabledLanguages, prefersJapanese)
+                            val converted =
+                                when {
+                                    japanesePassage -> {
+                                        romanizeJapanese(content)
+                                    }
 
-            val isolatedGuides = words.map { romanizeWord(it.text) }.let { if (isJapanese) doubleSplitSokuon(words, it) else it }
+                                    "Chinese" in enabledLanguages && containsJapaneseKanji(passage) -> {
+                                        romanizeMandarin(content)
+                                    }
+
+                                    else -> {
+                                        romanizeLine(
+                                            fullText,
+                                            content,
+                                            enabledLanguages,
+                                            detectionText = if (cyrillicByLine) lineToProcess else fullText,
+                                        ) ?: content
+                                    }
+                                }
+                            leading + converted + trailing
+                        }
+                    }.let { if (isJapanese) doubleSplitSokuon(words, it) else it }
             val aligned = alignRomanizationAnchors(lineRoman, isolatedGuides, words)
             val romanWords =
                 words.mapIndexed { i, word ->
-                    word.copy(text = aligned.getOrNull(i)?.takeIf { it.isNotBlank() } ?: isolatedGuides[i])
+                    val alignedText = aligned.getOrNull(i)?.takeIf { it.isNotBlank() } ?: isolatedGuides[i]
+                    word.copy(text = if (word.hasTrailingSpace) alignedText.trimEnd() else alignedText)
                 }
 
             val wordJoinedText = romanWords.joinToString("") { it.text + if (it.hasTrailingSpace) " " else "" }.trim()
@@ -652,6 +386,26 @@ class LyricsRomanizer(
 
             Pair(finalRomanText, romanWords)
         }
+
+    private fun normalizeTimedKana(
+        words: List<WordTimestamp>,
+        enabled: Boolean,
+    ): List<String> {
+        if (!enabled) return words.map { it.text }
+        val texts = words.map { normalizeKana(it.text) }.toMutableList()
+        for (index in 1 until texts.size) {
+            while (texts[index].firstOrNull()?.let { it in "\u3099\u309a\u309b\u309c" } == true) {
+                var previous = index - 1
+                while (previous > 0 && texts[previous].isEmpty() && !words[previous].hasTrailingSpace) previous--
+                if (words[previous].hasTrailingSpace || texts[previous].isEmpty()) break
+                val composed = normalizeKana(texts[previous].last().toString() + texts[index].first())
+                if (composed.length != 1) break
+                texts[previous] = texts[previous].dropLast(1) + composed
+                texts[index] = texts[index].drop(1)
+            }
+        }
+        return texts
+    }
 
     // A small tsu split from its following syllable has no kana to double, so borrow the next guide's consonant.
     private fun doubleSplitSokuon(
@@ -662,6 +416,7 @@ class LyricsRomanizer(
             val endsWithSokuon =
                 words[i]
                     .text
+                    .let(::normalizeKana)
                     .trimEnd()
                     .lastOrNull()
                     ?.let { it == 'っ' || it == 'ッ' } == true
@@ -678,9 +433,9 @@ class LyricsRomanizer(
         var japaneseLines = 0
         var hanOnlyLines = 0
         // shortcut: Infer language from script-bearing lines until providers expose language metadata.
-        fullText.lineSequence().forEach { line ->
+        normalizeKana(fullText).lineSequence().forEach { line ->
             when {
-                line.any { it in '\u3040'..'\u30ff' } -> japaneseLines++
+                containsKana(line) -> japaneseLines++
                 line.any { it in '\u3400'..'\u9fff' } -> hanOnlyLines++
             }
         }
@@ -708,22 +463,31 @@ class LyricsRomanizer(
             val guideRom = romanizedGuides[i - 1]
             val origWordText = words.getOrNull(i - 1)?.text.orEmpty()
             val isLatin = isPurelyLatinScript(origWordText)
+            val unchanged = guideRom == origWordText && guideRom.isNotBlank() && fullText.contains(guideRom.trim())
             val guideLen = guideRom.length
 
-            val minLen = if (isLatin) (guideLen - 1).coerceAtLeast(1) else 1
+            val minLen =
+                if (guideRom.isEmpty()) {
+                    0
+                } else if (isLatin) {
+                    (guideLen - 1).coerceAtLeast(1)
+                } else {
+                    1
+                }
             val maxLen = if (isLatin) guideLen + 3 else (guideLen * 3 + 3).coerceAtLeast(15)
 
-            for (j in 1..n) {
+            for (j in 0..n) {
                 var bestLocalCost = Double.MAX_VALUE
                 var bestPrevJ = -1
 
-                for (len in minLen..maxLen) {
+                for (len in minLen..if (guideRom.isEmpty()) 0 else maxLen) {
                     val k = j - len
                     if (k < 0) break
 
                     if (dp[i - 1][k] == Double.MAX_VALUE) continue
 
                     val candidate = fullText.substring(k, j)
+                    if (unchanged && candidate.trim() != guideRom.trim()) continue
                     val segmentCost = calculateMatchCost(candidate, guideRom, isLatin)
                     val totalCost = dp[i - 1][k] + segmentCost
 
@@ -742,13 +506,7 @@ class LyricsRomanizer(
         var currJ = n
 
         if (dp[m][n] == Double.MAX_VALUE) {
-            var minEndCost = Double.MAX_VALUE
-            for (k in n downTo 0) {
-                if (dp[m][k] < minEndCost) {
-                    minEndCost = dp[m][k]
-                    currJ = k
-                }
-            }
+            return romanizedGuides
         }
 
         for (i in m downTo 1) {
@@ -847,19 +605,90 @@ class LyricsRomanizer(
 
     private val cyrillicLanguages = setOf("Russian", "Ukrainian", "Serbian", "Bulgarian", "Belarusian", "Kyrgyz", "Macedonian")
 
-    private fun transliterate(
+    private fun romanizeCyrillic(
         text: String,
-        map: Map<Char, String>,
-    ): String =
-        buildString(text.length) {
-            for (char in text) append(map[char] ?: char)
-        }.replace(Regex("\\s+([,.!?;:])"), "$1")
-
-    fun romanizeKana(text: String): String {
+        detectionText: String,
+        enabledLanguages: Set<String>,
+    ): String {
+        val languages = enabledLanguages.intersect(cyrillicLanguages)
+        val detected =
+            LanguageDetector
+                .detect(
+                    detectionText
+                        .map {
+                            if (it in '\u0400'..'\u052f' ||
+                                it.isWhitespace()
+                            ) {
+                                it
+                            } else {
+                                ' '
+                            }
+                        }.joinToString(""),
+                ).language
+        val language =
+            if (languages.size == 1) {
+                languages.single()
+            } else {
+                val name =
+                    when (detected) {
+                        "uk" -> "Ukrainian"
+                        "bg" -> "Bulgarian"
+                        "be" -> "Belarusian"
+                        "ky" -> "Kyrgyz"
+                        "mk" -> "Macedonian"
+                        "sr" -> "Serbian"
+                        "ru" -> "Russian"
+                        else -> null
+                    }
+                name?.takeIf { it in languages } ?: "Russian".takeIf { it in languages } ?: return text
+            }
+        val overrides =
+            if (language in setOf("Ukrainian", "Bulgarian", "Belarusian", "Serbian")) {
+                DataTables.chars("Lyrics.cyrillic$language")
+            } else {
+                emptyMap()
+            }
         val normalized =
             text
+                .replace("е\u0308", "ё")
+                .replace("Е\u0308", "Ё")
+                .replace("и\u0306", "й")
+                .replace("И\u0306", "Й")
+                .replace("і\u0308", "ї")
+                .replace("І\u0308", "Ї")
+                .replace("у\u0306", "ў")
+                .replace("У\u0306", "Ў")
+                .replace("г\u0301", "ѓ")
+                .replace("Г\u0301", "Ѓ")
+                .replace("к\u0301", "ќ")
+                .replace("К\u0301", "Ќ")
+                .replace("и\u0300", "ѝ")
+                .replace("И\u0300", "Ѝ")
+        return buildString {
+            normalized.forEachIndexed { index, char ->
+                val mapped = overrides[char.lowercaseChar()] ?: cyrillic[char.lowercaseChar()]
+                append(
+                    when {
+                        mapped == null -> char.toString()
+
+                        !char.isUpperCase() -> mapped
+
+                        normalized.getOrNull(index + 1)?.isUpperCase() == true ||
+                            normalized.getOrNull(index - 1)?.isUpperCase() == true -> mapped.uppercase()
+
+                        else -> mapped.replaceFirstChar(Char::uppercaseChar)
+                    },
+                )
+            }
+        }
+    }
+
+    fun romanizeKana(text: String): String {
+        if (!ensureData()) return text
+        val normalized =
+            normalizeKana(text)
                 .map { char ->
-                    if (char in 'ァ'..'ン') (char.code - 0x60).toChar() else char
+                    if (char in 'ァ'..'ヶ') (char.code - 0x60).toChar() else char
                 }.joinToString("")
         return buildString(normalized.length * 2) {
             var index = 0
@@ -889,77 +718,6 @@ class LyricsRomanizer(
                 } else {
                     append(kana[normalized[index].toString()] ?: normalized[index])
                     index++
-                }
-            }
-        }
-    }
-
-    private fun romanizeHangul(text: String): String {
-        val initial = arrayOf("g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h")
-        val medial =
-            arrayOf(
-                "a",
-                "ae",
-                "ya",
-                "yae",
-                "eo",
-                "e",
-                "yeo",
-                "ye",
-                "o",
-                "wa",
-                "wae",
-                "oe",
-                "yo",
-                "u",
-                "wo",
-                "we",
-                "wi",
-                "yu",
-                "eu",
-                "ui",
-                "i",
-            )
-        val final =
-            arrayOf(
-                "",
-                "k",
-                "k",
-                "ks",
-                "n",
-                "nj",
-                "nh",
-                "t",
-                "l",
-                "lk",
-                "lm",
-                "lb",
-                "ls",
-                "lt",
-                "lp",
-                "lh",
-                "m",
-                "p",
-                "ps",
-                "t",
-                "t",
-                "ng",
-                "t",
-                "t",
-                "k",
-                "t",
-                "p",
-                "h",
-            )
-        return buildString(text.length * 2) {
-            for (char in text) {
-                if (char in '\uac00'..'\ud7a3') {
-                    val code = char.code - 0xac00
-                    append(initial[code / (21 * 28)])
-                    append(medial[(code % (21 * 28)) / 28])
-                    append(final[code % 28])
-                } else {
-                    append(char)
                 }
             }
         }

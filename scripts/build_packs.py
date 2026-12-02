@@ -30,10 +30,12 @@ def main():
     subprocess.run(["javac", "-cp", cp, "-d", str(CACHE), str(ROOT / "scripts/ExportJapanese.java")], check=True)
     subprocess.run(["java", "-cp", cp + os.pathsep + str(CACHE), "ExportJapanese", str(DEST / "japanese.gjp")], check=True)
     subprocess.run(["python3", str(ROOT / "scripts/generate_mandarin_table.py")], check=True)
+    subprocess.run(["python3", str(ROOT / "scripts/build_core_pack.py")], check=True)
     manifest = {}
     for name in ["japanese.gjp", "mandarin.bin"]:
         data = (DEST / name).read_bytes()
         manifest[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "url": f"https://github.com/nyxiereal/glyphmind/releases/download/dict-v1/{name}"}
+    manifest["core.gmd"] = json.loads((ROOT / "data/core-pack.json").read_text())
     print(json.dumps(manifest, indent=2))
     (DEST / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     committed = ROOT / "data/packs.json"
