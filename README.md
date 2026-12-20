@@ -12,7 +12,7 @@ repositories {
 }
 
 commonMain.dependencies {
-    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.2.0")
+    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.3.0")
 }
 ```
 
@@ -21,14 +21,14 @@ Kotlin 2.4.21 and coroutines 1.11.0 match Metrolist. The only other runtime depe
 ## API
 
 ```kotlin
-import meow.nyx.glyphmind.DictionaryPack
+import meow.nyx.glyphmind.DictionaryFetch
 import meow.nyx.glyphmind.DictionaryPacks
 import meow.nyx.glyphmind.LanguageDetector
 import meow.nyx.glyphmind.LyricsRomanizer
 
 fun dictionaries(
     storageDirectory: String,
-    fetch: suspend (DictionaryPack) -> ByteArray,
+    fetch: DictionaryFetch,
 ): DictionaryPacks = DictionaryPacks(storageDirectory, fetch)
 
 suspend fun example(packs: DictionaryPacks): String? {
@@ -44,7 +44,7 @@ suspend fun example(packs: DictionaryPacks): String? {
 
 `Detection` contains a BCP-47 `language` and a `Float` confidence score. It can return `zh` when Chinese is clear but its writing system is uncertain. `detectLines` preserves order and returns `unknown` for punctuation, empty or uncertain lines. `languageShare` weights each line's decision by letter count, retains uncertain letters under `unknown`, and ignores lines without letters. There is no default language. `hasForeignPassage(text, targetLanguage)` checks whole lines, script runs and overlapping three-word passages. It treats regional tags as the same base language. Same-script windows require adjacent agreement and a 0.95 margin score that survives surrounding context; distinct foreign scripts can use two-letter passages.
 
-`LyricsRomanizer()` keeps source text unchanged until downloaded core data is available. `LanguageDetector.prepare(packs)` downloads and verifies core before synchronous detection. Romanizer preparation also installs core, then Japanese or Mandarin data when needed. Before core is ready, detection returns `unknown`, language shares are empty and foreign-passage checks return false. Hosts must await preparation and handle its failure before making translation decisions. There are no bundled lookup tables or detector weights. `requiredDictionaries` lets a host inspect download needs. Downloads run only through the supplied suspend function; bound response size to the pack's `size`, honor cancellation and apply HTTP timeouts. Preparation throws on failed installs so the host can report or retry the failure while retaining fallback text. Construct one long-lived romanizer per application storage directory.
+`LyricsRomanizer()` keeps source text unchanged until downloaded core data is available. `LanguageDetector.prepare(packs)` downloads and verifies core before synchronous detection. Romanizer preparation also installs core, then Japanese or Mandarin data when needed. Before core is ready, detection returns `unknown`, language shares are empty and foreign-passage checks return false. Hosts must await preparation and handle its failure before making translation decisions. There are no bundled lookup tables or detector weights. `requiredDictionaries` lets a host inspect download needs. Downloads run only through the supplied `DictionaryFetch`, one inclusive byte range of at most 1 MiB per call, which maps to an HTTP `Range: bytes=first-last` request. Return exactly the requested bytes, bound the response to the range length, honor cancellation and apply per-request HTTP timeouts. Completed ranges persist across failures, so a slow or interrupted connection resumes instead of restarting. Preparation throws on failed installs so the host can report or retry the failure while retaining fallback text. Construct one long-lived romanizer per application storage directory.
 
 `romanizeWords` accepts Glyphmind `WordTimestamp` values and preserves their timing and flags. `alignRomanizationAnchors`, `romanizeIsolatedWord`, `romanizeKana`, `romanizeJapanese`, `romanizeMandarin`, `stripAccents` and `isPurelyLatinScript` expose the ported behavior. The enabled-language names match Metrolist's settings: Japanese, Chinese, Korean, Arabic, Hindi, Punjabi, Thai, Russian, Ukrainian, Serbian, Bulgarian, Belarusian, Kyrgyz and Macedonian. Unknown setting names enable no additional conversion.
 

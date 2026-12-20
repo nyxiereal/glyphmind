@@ -10,7 +10,6 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteArray
 
-/** The fetch callback must bound downloads to [size] bytes and propagate cancellation. */
 data class DictionaryPack(
     val id: String,
     val url: String,
@@ -48,16 +47,32 @@ object Dictionaries {
         )
 }
 
+/**
+ * Fetches the inclusive byte [range] of [pack], as an HTTP `Range: bytes=first-last` request does.
+ * The host must bound the response to the range length and propagate cancellation.
+ */
+fun interface DictionaryFetch {
+    suspend fun fetch(
+        pack: DictionaryPack,
+        range: LongRange,
+    ): ByteArray
+}
+
 /** Installs immutable, verified packs. Instances share an in-process installation lock. */
 class DictionaryPacks internal constructor(
     storageDirectory: String,
-    private val fetch: suspend (DictionaryPack) -> ByteArray,
+    private val fetch: DictionaryFetch,
+    private val chunkSize: Long,
     private val move: (Path, Path) -> Unit,
 ) {
     constructor(
         storageDirectory: String,
-        fetch: suspend (DictionaryPack) -> ByteArray,
-    ) : this(storageDirectory, fetch, SystemFileSystem::atomicMove)
+        fetch: DictionaryFetch,
+    ) : this(storageDirectory, fetch, CHUNK_SIZE, SystemFileSystem::atomicMove)
+
+    init {
+        require(chunkSize > 0)
+    }
 
     private val fileSystem = SystemFileSystem
     private val root = Path(storageDirectory)
@@ -78,20 +93,35 @@ class DictionaryPacks internal constructor(
             null
         }
 
+    /** Downloads in [chunkSize] ranges. Completed ranges survive failures, so slow connections resume instead of restarting. */
     suspend fun install(pack: DictionaryPack): ByteArray =
         installMutex.withLock {
             readInstalled(pack)?.let { return@withLock it }
             fileSystem.createDirectories(root)
+            val partial = Path(root, ".${pack.id}.part")
             val staging = Path(root, ".${pack.id}.staging")
             val target = Path(root, pack.id)
             deleteTree(staging)
             try {
-                val bytes = fetch(pack)
-                require(verify(pack, bytes)) { "Dictionary size or SHA-256 mismatch: ${pack.id}" }
+                var offset = fileSystem.metadataOrNull(partial)?.takeIf { it.isRegularFile }?.size ?: 0L
+                if (offset > pack.size) {
+                    deleteTree(partial)
+                    offset = 0L
+                }
+                while (offset < pack.size) {
+                    val range = offset until minOf(offset + chunkSize, pack.size)
+                    val chunk = fetch.fetch(pack, range)
+                    require(chunk.size.toLong() == range.last - range.first + 1) { "Dictionary range size mismatch: ${pack.id}" }
+                    fileSystem.sink(partial, append = true).buffered().use { it.write(chunk) }
+                    offset = range.last + 1
+                }
+                val bytes = fileSystem.source(partial).buffered().use { it.readByteArray() }
+                if (!verify(pack, bytes)) {
+                    deleteTree(partial)
+                    throw IllegalArgumentException("Dictionary size or SHA-256 mismatch: ${pack.id}")
+                }
                 fileSystem.createDirectories(staging)
-                fileSystem.sink(Path(staging, "pack.bin")).buffered().use { it.write(bytes) }
-                val written = fileSystem.source(Path(staging, "pack.bin")).buffered().use { it.readByteArray() }
-                require(verify(pack, written)) { "Dictionary staging verification failed: ${pack.id}" }
+                fileSystem.atomicMove(partial, Path(staging, "pack.bin"))
                 deleteTree(target)
                 move(staging, target)
                 bytes
@@ -107,6 +137,7 @@ class DictionaryPacks internal constructor(
     }
 
     private companion object {
+        const val CHUNK_SIZE = 1024L * 1024L
         val installMutex = Mutex()
 
         fun verify(

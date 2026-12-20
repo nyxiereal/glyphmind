@@ -111,12 +111,15 @@ class LyricsRomanizer(
             buildString {
                 readings.forEachIndexed { i, reading ->
                     append(reading)
-                    if (i < readings.lastIndex && reading.last() != 'っ' && reading.last() != 'ッ') append(' ')
+                    val next = readings.getOrNull(i + 1) ?: return@forEachIndexed
+                    // IPADIC leaves a colloquial ー (いーよ, もー) as its own token; it lengthens the previous vowel.
+                    if (reading.last() != 'っ' && reading.last() != 'ッ' && next.first() != 'ー') append(' ')
                 }
             }
         return romanizeKana(joined)
             .replace(Regex(" {2,}"), " ")
-            .replace(Regex("\\s+([，。！？,.!?;:])"), "$1")
+            .replace(Regex("\\s+([，。！？,.!?;:」』）】〉》])"), "$1")
+            .replace(Regex("([「『（【〈《])\\s+"), "$1")
             .replace(Regex("([，。！？,.!?;:])(?=[a-zA-Z0-9])"), "$1 ")
             .trim()
     }
