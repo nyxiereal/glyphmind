@@ -24,7 +24,7 @@ class CorePackTest {
                 val root = directory()
                 var requests = 0
                 val store =
-                    DictionaryPacks(root) { pack ->
+                    DictionaryPacks(root) { pack, _ ->
                         assertEquals(Dictionaries.core, pack)
                         requests++
                         bytes
@@ -33,7 +33,7 @@ class CorePackTest {
                 assertTrue(LanguageDetector.prepare(store))
                 assertEquals(1, requests)
                 assertTrue(SystemFileSystem.exists(Path(root, Dictionaries.core.id, "pack.bin")))
-                val restarted = DictionaryPacks(root) { error("Installed core must work offline") }
+                val restarted = DictionaryPacks(root) { _, _ -> error("Installed core must work offline") }
                 assertTrue(LanguageDetector.prepare(restarted))
                 assertEquals("ja", LanguageDetector.detect("さくらさくら").language)
             }
@@ -45,7 +45,7 @@ class CorePackTest {
             val bytes = fixtureBytes("core.gmd")
             val root = directory()
             var response = ByteArray(bytes.size)
-            val store = DictionaryPacks(root) { response }
+            val store = DictionaryPacks(root) { _, _ -> response }
             assertFailsWith<IllegalArgumentException> { LanguageDetector.prepare(store) }
             assertFalse(SystemFileSystem.exists(Path(root, Dictionaries.core.id)))
             response = bytes
@@ -56,7 +56,7 @@ class CorePackTest {
     fun cancellationIsNeverConvertedIntoReady() =
         runTest {
             val root = directory()
-            val store = DictionaryPacks(root) { throw CancellationException("cancelled download") }
+            val store = DictionaryPacks(root) { _, _ -> throw CancellationException("cancelled download") }
             assertFailsWith<CancellationException> { LanguageDetector.prepare(store) }
             assertFalse(store.coreReady.value)
             assertFalse(SystemFileSystem.exists(Path(root, Dictionaries.core.id)))

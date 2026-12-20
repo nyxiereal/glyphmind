@@ -11,9 +11,11 @@ internal fun fixtureBytes(name: String): ByteArray =
         it.readByteArray()
     }
 
+internal fun ByteArray.slice(range: LongRange): ByteArray = copyOfRange(range.first.toInt(), range.last.toInt() + 1)
+
 internal val testRomanizer =
     LyricsRomanizer(
-        DictionaryPacks("build/test-installed", { pack ->
+        DictionaryPacks("build/test-installed") { pack, range ->
             fixtureBytes(
                 when (pack) {
                     Dictionaries.core -> "core.gmd"
@@ -21,8 +23,8 @@ internal val testRomanizer =
                     Dictionaries.mandarin -> "mandarin.bin"
                     else -> error("Unknown fixture pack")
                 },
-            )
-        }),
+            ).slice(range)
+        },
     )
 
 internal fun prepareTestDictionaries() =

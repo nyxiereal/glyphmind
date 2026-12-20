@@ -42,6 +42,14 @@ class LyricsRomanizerTest {
     }
 
     @Test
+    fun lengthensVowelsBeforeColloquialLongMarksAndKeepsQuotesTight() {
+        assertEquals("ii yo", testRomanizer.romanizeJapanese("いーよ"))
+        assertEquals("kawaii ne", testRomanizer.romanizeJapanese("かわいーね"))
+        assertEquals("moo kiki aki ta", testRomanizer.romanizeJapanese("もー聞き飽きた"))
+        assertEquals("「kimi ga iu」 to", testRomanizer.romanizeJapanese("「君が言う」と"))
+    }
+
+    @Test
     fun readsFurusatoCompoundAsKobuna() {
         assertEquals("kobuna tsuri shi", testRomanizer.romanizeJapanese("小鮒釣りし"))
     }

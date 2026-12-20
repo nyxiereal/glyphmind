@@ -20,6 +20,8 @@ class DictionaryPacksTest {
     private val bytes = "verified dictionary fixture".encodeToByteArray()
     private val pack = DictionaryPack("test-v1", "https://example.invalid/pack", bytes.size.toLong(), sha256(bytes))
 
+    private val chunk = 1024L * 1024L
+
     private fun directory() = "build/install-tests/${Random.nextLong().toULong()}"
 
     @Test
@@ -36,10 +38,10 @@ class DictionaryPacksTest {
             var downloads = 0
             val stores =
                 List(8) {
-                    DictionaryPacks(directory, {
+                    DictionaryPacks(directory) { _, _ ->
                         downloads++
                         bytes
-                    })
+                    }
                 }
             stores.map { async { it.install(pack) } }.awaitAll().forEach { assertContentEquals(bytes, it) }
             assertEquals(1, downloads)
@@ -53,7 +55,7 @@ class DictionaryPacksTest {
             for (invalid in listOf(bytes.dropLast(1).toByteArray(), ByteArray(bytes.size))) {
                 val directory = directory()
                 var response = invalid
-                val store = DictionaryPacks(directory, { response })
+                val store = DictionaryPacks(directory) { _, _ -> response }
                 assertFailsWith<IllegalArgumentException> { store.install(pack) }
                 assertNull(store.readInstalled(pack))
                 assertFalse(SystemFileSystem.exists(Path(directory, ".test-v1.staging")))
@@ -66,39 +68,62 @@ class DictionaryPacksTest {
     fun failedRenameNeverExposesPartialInstall() =
         runTest {
             val directory = directory()
-            val store = DictionaryPacks(directory, { bytes }, { _, _ -> throw IOException("simulated rename failure") })
+            val store = DictionaryPacks(directory, { _, _ -> bytes }, chunk, { _, _ -> throw IOException("simulated rename failure") })
             assertFailsWith<IOException> { store.install(pack) }
             assertNull(store.readInstalled(pack))
             assertFalse(SystemFileSystem.exists(Path(directory, ".test-v1.staging")))
         }
 
     @Test
-    fun discardsPartialDownloadsAndStaleStaging() =
+    fun discardsStaleStagingAndResumesInterruptedDownloads() =
         runTest {
             val directory = directory()
             val staging = Path(directory, ".test-v1.staging")
             SystemFileSystem.createDirectories(staging)
             SystemFileSystem.sink(Path(staging, "pack.bin")).buffered().use { it.write(bytes.copyOf(2)) }
-            val store = DictionaryPacks(directory, { throw IOException("interrupted fetch") })
+            val requested = mutableListOf<LongRange>()
+            var failAt = 8L
+            val store =
+                DictionaryPacks(directory, { _, range ->
+                    if (range.first >= failAt) throw IOException("interrupted fetch")
+                    requested += range
+                    bytes.slice(range)
+                }, 4L, SystemFileSystem::atomicMove)
             assertFailsWith<IOException> { store.install(pack) }
             assertNull(store.readInstalled(pack))
             assertFalse(SystemFileSystem.exists(staging))
+            failAt = Long.MAX_VALUE
+            assertContentEquals(bytes, store.install(pack))
+            assertEquals((0L until bytes.size.toLong() step 4).map { it..minOf(it + 3, bytes.lastIndex.toLong()) }, requested)
+            assertFalse(SystemFileSystem.exists(Path(directory, ".test-v1.part")))
+        }
+
+    @Test
+    fun corruptResumedDownloadRestartsFromTheBeginning() =
+        runTest {
+            val directory = directory()
+            SystemFileSystem.createDirectories(Path(directory))
+            SystemFileSystem.sink(Path(directory, ".test-v1.part")).buffered().use { it.write(ByteArray(8)) }
+            val store = DictionaryPacks(directory, { _, range -> bytes.slice(range) }, 4L, SystemFileSystem::atomicMove)
+            assertFailsWith<IllegalArgumentException> { store.install(pack) }
+            assertFalse(SystemFileSystem.exists(Path(directory, ".test-v1.part")))
+            assertContentEquals(bytes, store.install(pack))
         }
 
     @Test
     fun cancellationLeavesNoInstallAndCorruptionIsRepaired() =
         runTest {
             val directory = directory()
-            val cancelled = DictionaryPacks(directory, { throw CancellationException("cancelled fetch") })
+            val cancelled = DictionaryPacks(directory) { _, _ -> throw CancellationException("cancelled fetch") }
             assertFailsWith<CancellationException> { cancelled.install(pack) }
             assertNull(cancelled.readInstalled(pack))
             assertFalse(SystemFileSystem.exists(Path(directory, ".test-v1.staging")))
             var downloads = 0
             val store =
-                DictionaryPacks(directory, {
+                DictionaryPacks(directory) { _, _ ->
                     downloads++
                     bytes
-                })
+                }
             store.install(pack)
             SystemFileSystem.sink(Path(directory, pack.id, "pack.bin")).buffered().use { it.write(ByteArray(bytes.size)) }
             assertNull(store.readInstalled(pack))
@@ -112,7 +137,7 @@ class DictionaryPacksTest {
             val directory = directory()
             lateinit var store: DictionaryPacks
             store =
-                DictionaryPacks(directory, { bytes }, { source, target ->
+                DictionaryPacks(directory, { _, _ -> bytes }, chunk, { source, target ->
                     assertNull(store.readInstalled(pack))
                     assertEquals(pack.size, SystemFileSystem.metadataOrNull(Path(source, "pack.bin"))?.size)
                     SystemFileSystem.atomicMove(source, target)
