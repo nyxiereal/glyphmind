@@ -12,7 +12,7 @@ repositories {
 }
 
 commonMain.dependencies {
-    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.3.0")
+    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.4.0")
 }
 ```
 
@@ -54,7 +54,7 @@ Japanese uses a Kotlin port of Kuromoji NORMAL-mode Viterbi tokenization. Confid
 
 ## Dictionary packs
 
-This branch uses [dict-v3](https://github.com/nyxiereal/glyphmind/releases/tag/dict-v3) for core. Library version 0.3.0 still uses `dict-v2`. The compatible Japanese and Mandarin packs retain their `dict-v1` URLs. All packs download separately and are absent from library artifacts. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. Core includes the existing Arabic lexicon and all script lookup tables. No separately sourced Arabic or Hindi exception dataset has been integrated.
+Version 0.4.0 uses [dict-v3](https://github.com/nyxiereal/glyphmind/releases/tag/dict-v3) for core. Library version 0.3.0 still uses `dict-v2`. The compatible Japanese and Mandarin packs retain their `dict-v1` URLs. All packs download separately and are absent from library artifacts. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. Core includes the existing Arabic lexicon and all script lookup tables. No separately sourced Arabic or Hindi exception dataset has been integrated.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
