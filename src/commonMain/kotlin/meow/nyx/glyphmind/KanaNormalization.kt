@@ -43,3 +43,35 @@ internal fun normalizeKana(text: String): String {
         }
     }
 }
+
+// IPADIC supplies separate readings for the numeral and counter, before sound changes.
+internal fun contractedCounterReading(
+    number: JapaneseDictionary.Token,
+    counter: JapaneseDictionary.Token,
+): String? {
+    val prefix =
+        when (number.surface.singleOrNull()) {
+            '一', '１', '1' -> "イッ"
+            '三', '３', '3' -> "サン"
+            '六', '６', '6' -> "ロッ"
+            '八', '８', '8' -> "ハッ"
+            '十' -> "ジュッ"
+            '百' -> "ヒャッ"
+            '千', '万', '何' -> number.reading.takeIf { it.endsWith('ン') } ?: return null
+            else -> return null
+        }
+    val nasal = prefix.endsWith('ン')
+    val suffix =
+        when (counter.surface) {
+            "歩" -> "ポ"
+            "本" -> if (nasal) "ボン" else "ポン"
+            "杯" -> if (nasal) "バイ" else "パイ"
+            "匹" -> if (nasal) "ビキ" else "ピキ"
+            "分", "分間" -> if (counter.reading.startsWith("フン")) "プ" + counter.reading.drop(1) else return null
+            "階" -> if (nasal) "ガイ" else "カイ"
+            "回", "個", "曲", "件" -> if (nasal) return null else counter.reading
+            "冊", "歳", "週間", "通", "点" -> if (nasal || prefix == "ロッ" || prefix == "ヒャッ") return null else counter.reading
+            else -> return null
+        }
+    return prefix + suffix
+}

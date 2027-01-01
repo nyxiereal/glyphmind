@@ -36,6 +36,7 @@ class HangulRomanizerTest {
     fun followsOfficialConsonantAssimilationExamples() {
         for ((input, expected) in listOf(
             "백마" to "baengma",
+            "신문로" to "sinmunno",
             "종로" to "jongno",
             "왕십리" to "wangsimni",
             "별내" to "byeollae",
@@ -54,6 +55,7 @@ class HangulRomanizerTest {
             "같이" to "gachi",
             "굳히다" to "guchida",
             "좋고" to "joko",
+            "잡혀" to "japyeo",
             "놓다" to "nota",
             "낳지" to "nachi",
             "묵호" to "mukho",
@@ -61,6 +63,44 @@ class HangulRomanizerTest {
         )) {
             assertEquals(expected, romanizeHangul(input), input)
         }
+    }
+
+    @Test
+    fun insertsNasalsAtCompoundBoundariesBeforeAssimilation() {
+        assertEquals("baramibureo byeoribultaneun", romanizeHangul("바람이불어 별이불타는"))
+        assertEquals("hwihwangchallan daehollan nollan", romanizeHangul("휘황찬란 대혼란 논란"))
+        assertEquals("gukgagwollyeok gonggwonnyeok", romanizeHangul("국가권력 공권력"))
+        assertEquals("hangnyeoul allyak", romanizeHangul("학여울 알약"))
+        assertEquals("kkonnipi sollip hannyeoreum somnibul", romanizeHangul("꽃잎이 솔잎 한여름 솜이불"))
+        assertEquals("kkochi manyak jeoryak han yeoreum", romanizeHangul("꽃이 만약 절약 한 여름"))
+    }
+
+    // Standard Pronunciation Rules, articles 10 to 12 and 20.
+    @Test
+    fun distinguishesNasalSuffixesFromLiquidAssimilation() {
+        assertEquals("hoengdanno saengsannyang uigyeonnan", romanizeHangul("횡단로 생산량 의견란"))
+        assertEquals("nallo jeonginallo sillyeok", romanizeHangul("난로 전기난로 실력"))
+    }
+
+    @Test
+    fun aspiratesInflectedHiSuffixesAndPreservesTheFirstConsonantOfClusters() {
+        assertEquals("japida japin japil japyeosseo", romanizeHangul("잡히다 잡힌 잡힐 잡혔어"))
+        assertEquals("meokida balkida neolpida anchida kkochida", romanizeHangul("먹히다 밝히다 넓히다 앉히다 꽂히다"))
+        assertEquals("japhwa jiphyeonjeon jap-hyeo", romanizeHangul("잡화 집현전 잡-혀"))
+        assertEquals("japyeo", romanizeHangul("잡혀"))
+    }
+
+    @Test
+    fun pronouncesYeoAfterAffricatesIncludingNewlyPalatalizedOnes() {
+        assertEquals("ijeo micheo icheo mucheo", romanizeHangul("잊어 미쳐 잊혀 묻혀"))
+        assertEquals("gajeo jjeo eo", romanizeHangul("가져 쪄 어"))
+    }
+
+    @Test
+    fun resolvesClustersBeforeConsonantsInVerbStems() {
+        assertEquals("ilgo malge balgi", romanizeHangul("읽고 맑게 밝기"))
+        assertEquals("ikda dakgogi heukgil", romanizeHangul("읽다 닭고기 흙길"))
+        assertEquals("bapgo bamneun balba balpyeo neolgo", romanizeHangul("밟고 밟는 밟아 밟혀 넓고"))
     }
 
     @Test

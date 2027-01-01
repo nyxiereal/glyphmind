@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 import time
 import urllib.request
-import zipfile
+from generate_mandarin_table import han_variants
 from train_detector import ROOT, LANGUAGES
 
 CACHE=ROOT/'build/upstream/tatoeba'; CACHE.mkdir(parents=True,exist_ok=True)
@@ -21,14 +21,7 @@ ALIASES={'arb':'ara','zho':'cmn'}
 SOURCES={code:ALIASES.get(name[:3],name[:3]) for code,name in LANGUAGES.items()}
 pins=ROOT/'data/tatoeba-sources.json'
 PINNED=json.loads(pins.read_text()) if pins.exists() else {}
-traditional=set();simplified=set()
-with zipfile.ZipFile(ROOT/'build/desktop-slim/Unihan.zip') as z:
- for l in z.read('Unihan_Variants.txt').decode().splitlines():
-  if l.startswith('#') or not l: continue
-  cp,field,*_=l.split('\t')
-  if field=='kSimplifiedVariant':traditional.add(chr(int(cp[2:],16)))
-  if field=='kTraditionalVariant':simplified.add(chr(int(cp[2:],16)))
-both=traditional&simplified;traditional-=both;simplified-=both
+traditional, simplified = han_variants()
 
 def capture(lang):
  url=f'https://downloads.tatoeba.org/exports/per_language/{lang}/{lang}_sentences_detailed.tsv.bz2'

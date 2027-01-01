@@ -42,7 +42,7 @@ suspend fun example(packs: DictionaryPacks): String? {
 }
 ```
 
-`Detection` contains a BCP-47 `language` and a `Float` confidence score. It can return `zh` when Chinese is clear but its writing system is uncertain. `detectLines` preserves order and returns `unknown` for punctuation, empty or uncertain lines. `languageShare` weights each line's decision by letter count, retains uncertain letters under `unknown`, and ignores lines without letters. There is no default language. `hasForeignPassage(text, targetLanguage)` checks whole lines, script runs and overlapping three-word passages. It treats regional tags as the same base language. Same-script windows require adjacent agreement and a 0.95 margin score that survives surrounding context; distinct foreign scripts can use two-letter passages.
+`Detection` contains a BCP-47 `language` and a `Float` confidence score. It can return `zh` when Chinese is clear but its writing system is uncertain. `detectLines` preserves order and returns `unknown` for punctuation, empty or uncertain lines. `languageShare` weights each line's decision by letter count, retains uncertain letters under `unknown`, and ignores lines without letters. There is no default language. `hasForeignPassage(text, targetLanguage)` checks whole lines, script runs and overlapping three-word passages. It treats regional tags as the same base language. Same-script windows require adjacent agreement and a 0.95 margin score that survives surrounding context. Closely related pairs with a word table need a complete passage or line. Distinct foreign scripts can use two-letter passages. The detector abstains on short repeated refrains such as "oh oh oh".
 
 `LyricsRomanizer()` keeps source text unchanged until downloaded core data is available. `LanguageDetector.prepare(packs)` downloads and verifies core before synchronous detection. Romanizer preparation also installs core, then Japanese or Mandarin data when needed. Before core is ready, detection returns `unknown`, language shares are empty and foreign-passage checks return false. Hosts must await preparation and handle its failure before making translation decisions. There are no bundled lookup tables or detector weights. `requiredDictionaries` lets a host inspect download needs. Downloads run only through the supplied `DictionaryFetch`, one inclusive byte range of at most 1 MiB per call, which maps to an HTTP `Range: bytes=first-last` request. Return exactly the requested bytes, bound the response to the range length, honor cancellation and apply per-request HTTP timeouts. Completed ranges persist across failures, so a slow or interrupted connection resumes instead of restarting. Preparation throws on failed installs so the host can report or retry the failure while retaining fallback text. Construct one long-lived romanizer per application storage directory.
 
@@ -54,81 +54,81 @@ Japanese uses a Kotlin port of Kuromoji NORMAL-mode Viterbi tokenization. Confid
 
 ## Dictionary packs
 
-Core is pinned to GitHub release tag `dict-v2`. The compatible Japanese and Mandarin packs retain their `dict-v1` URLs. All packs download separately and are absent from library artifacts. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. Core includes the existing Arabic lexicon and all script lookup tables. No separately sourced Arabic or Hindi exception dataset has been integrated.
+This branch uses [dict-v3](https://github.com/nyxiereal/glyphmind/releases/tag/dict-v3) for core. Library version 0.3.0 still uses `dict-v2`. The compatible Japanese and Mandarin packs retain their `dict-v1` URLs. All packs download separately and are absent from library artifacts. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. Core includes the existing Arabic lexicon and all script lookup tables. No separately sourced Arabic or Hindi exception dataset has been integrated.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `core.gmd` | 706,349 | `0829fe3116cf0b04f490fc249ba552c54b4b203f40cb06aad5280d6264d7adfd` |
+| `core.gmd` | 1,028,898 | `36e87b112f2c7d0d5749044b6017f9d5628fd33b258594c0d28699efea9271e4` |
 | `japanese.gjp` | 14,488,108 | `cc2436efdc09470f779e62eb370c92c28e6e3be9ab58bc1684329fb496bae4d8` |
 | `mandarin.bin` | 264,352 | `ed3f75c21aadf72819f226ab47d17ccc35166c1acc2e2d0ae1d0801ea77f4fa0` |
 
 ## Detector model and accuracy
 
-The downloaded model uses hashed character 1-5 grams with 12,288 bins and signed 8-bit weights per language. Script checks narrow the candidates before scoring. Shared Unicode 16 tables classify letters and marks and lowercase code points, including supplementary characters, consistently across JVM, Native and Python. Core supplies the model and Unicode tables after verified preparation, without platform resource APIs. Confidence is an uncalibrated score margin with a 0.55 acceptance threshold, not a probability of correctness.
+The detector first counts letters by script. For shared scripts it scores character sequences of one to five letters within words, with 20,992 bins and signed byte weights. It checks distinctive words when the two leading candidates are Bosnian and Croatian, Indonesian and Malay, or two of Danish, Bokmål and Nynorsk. For Han text it compares individual characters without hashing. Unihan variants distinguish simplified and traditional Chinese. Shared Unicode 16 tables classify letters and marks and lowercase code points, including supplementary characters, consistently across JVM, Native and Python. Core supplies the model and Unicode tables after verified preparation, without platform resource APIs. The detector accepts a score of 0.55 or higher. Confidence measures the gap between the leading candidates. It does not estimate the probability of a correct answer.
 
 Training combines FLORES-200 dev rows 1-800 with a committed, attributed Tatoeba snapshot. The Tatoeba split is selected by a stable text hash before training. FLORES devtest and Tatoeba test rows are excluded from fitting. All download URLs, source checksums, snapshot checksums and model checksums are committed. [NOTICE.md](NOTICE.md) records authors, transformations and license terms.
 
-The binary model is **676,406 bytes**, within the **706,349-byte** core download. Measured exact-tag accuracy, counting unknown and script-unspecified `zh` as incorrect, is **96.03%** on FLORES devtest and **91.90%** on the held-out Tatoeba sample. These are sentence benchmarks, not measured lyric accuracy.
+The binary model is **981,966 bytes**, within the **1,028,898-byte** core download. Measured exact-tag accuracy, counting unknown and script-unspecified `zh` as incorrect, is **97.94%** on FLORES devtest and **95.04%** on the held-out Tatoeba sample. The Tatoeba Chinese labels use the same Unihan properties as the detector. See the [cross-tool comparison](docs/song-review.md#dictionary-v3) for scores by base language and a separate short-line check.
 
-Short words, names, code-switching, Bosnian/Croatian, Indonesian/Malay and Scandinavian languages are harder. Latin Serbian and Arabic-script Malay are not separately trained classes. Chinese text shared by both writing systems may be unknown or receive either Chinese tag. Hindi in Latin script is not a trained class. Do not treat a confident score as a semantic guarantee or use unknown as English. Applications should keep manual translation available.
+Short words, names, code-switching, Bosnian/Croatian, Indonesian/Malay and Scandinavian languages are harder. Serbian has Latin and Cyrillic profiles. The model has no Arabic-script Malay profile. Chinese text shared by both writing systems may be unknown or receive either Chinese tag. The model does not cover romanized Hindi or Japanese. Do not treat a confident score as a semantic guarantee or use unknown as English. Applications should keep manual translation available.
 
 | Language | FLORES accuracy | FLORES unknown | Tatoeba n | Tatoeba accuracy | Tatoeba unknown |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ar | 100.0% | 0.0% | 500 | 99.2% | 0.6% |
-| be | 100.0% | 0.0% | 500 | 98.6% | 0.4% |
-| bg | 99.3% | 0.2% | 500 | 94.2% | 2.8% |
+| ar | 100.0% | 0.0% | 500 | 99.6% | 0.4% |
+| be | 100.0% | 0.0% | 500 | 98.8% | 0.8% |
+| bg | 99.9% | 0.0% | 500 | 95.6% | 1.8% |
 | bn | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
-| bs | 82.2% | 12.5% | 155 | 16.1% | 16.8% |
-| ca | 99.8% | 0.0% | 500 | 93.8% | 2.4% |
-| cs | 98.5% | 0.6% | 500 | 90.6% | 4.4% |
-| da | 96.8% | 1.9% | 500 | 79.8% | 10.4% |
-| de | 99.7% | 0.2% | 500 | 99.4% | 0.0% |
+| bs | 68.1% | 12.2% | 155 | 24.5% | 16.1% |
+| ca | 99.7% | 0.2% | 500 | 96.2% | 0.8% |
+| cs | 99.9% | 0.0% | 500 | 95.6% | 1.4% |
+| da | 99.0% | 0.5% | 500 | 90.8% | 3.0% |
+| de | 99.9% | 0.1% | 500 | 99.8% | 0.0% |
 | el | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
-| en | 99.9% | 0.0% | 500 | 99.4% | 0.2% |
-| es | 99.8% | 0.0% | 500 | 93.6% | 3.8% |
-| et | 99.8% | 0.0% | 500 | 98.0% | 0.6% |
-| fa | 100.0% | 0.0% | 500 | 99.4% | 0.2% |
-| fi | 100.0% | 0.0% | 500 | 98.2% | 0.6% |
-| fil | 99.9% | 0.0% | 500 | 99.2% | 0.8% |
-| fr | 99.7% | 0.2% | 500 | 98.0% | 0.6% |
+| en | 99.9% | 0.0% | 500 | 99.4% | 0.4% |
+| es | 100.0% | 0.0% | 500 | 98.8% | 0.8% |
+| et | 99.9% | 0.1% | 500 | 99.2% | 0.0% |
+| fa | 100.0% | 0.0% | 500 | 99.8% | 0.2% |
+| fi | 100.0% | 0.0% | 500 | 99.0% | 0.8% |
+| fil | 99.8% | 0.0% | 500 | 99.8% | 0.2% |
+| fr | 99.9% | 0.0% | 500 | 99.4% | 0.4% |
 | he | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
-| hi | 99.9% | 0.0% | 500 | 98.2% | 0.8% |
-| hr | 9.7% | 19.5% | 500 | 64.6% | 23.4% |
-| hu | 99.9% | 0.1% | 500 | 98.0% | 0.6% |
-| id | 90.9% | 6.1% | 500 | 74.6% | 13.0% |
-| it | 99.9% | 0.0% | 500 | 97.2% | 1.2% |
+| hi | 100.0% | 0.0% | 500 | 99.4% | 0.4% |
+| hr | 47.1% | 15.4% | 500 | 51.4% | 17.2% |
+| hu | 100.0% | 0.0% | 500 | 99.0% | 0.2% |
+| id | 92.8% | 2.9% | 500 | 83.8% | 4.4% |
+| it | 99.9% | 0.0% | 500 | 98.4% | 0.6% |
 | ja | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
-| ko | 99.8% | 0.1% | 500 | 100.0% | 0.0% |
-| ky | 99.9% | 0.1% | 92 | 100.0% | 0.0% |
-| lt | 100.0% | 0.0% | 500 | 97.2% | 1.2% |
-| lv | 100.0% | 0.0% | 500 | 99.4% | 0.4% |
-| mk | 99.4% | 0.3% | 500 | 93.4% | 3.0% |
+| ko | 99.8% | 0.0% | 500 | 100.0% | 0.0% |
+| ky | 100.0% | 0.0% | 92 | 100.0% | 0.0% |
+| lt | 99.9% | 0.0% | 500 | 99.2% | 0.2% |
+| lv | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
+| mk | 99.7% | 0.1% | 500 | 94.8% | 3.2% |
 | ml | 100.0% | 0.0% | 79 | 100.0% | 0.0% |
-| mr | 100.0% | 0.0% | 500 | 99.2% | 0.6% |
-| ms | 53.8% | 21.7% | 500 | 65.8% | 16.0% |
-| nb | 91.4% | 4.6% | 500 | 75.6% | 11.8% |
-| ne | 99.8% | 0.1% | 489 | 99.6% | 0.4% |
-| nl | 99.8% | 0.0% | 500 | 97.0% | 1.0% |
-| nn | 93.8% | 3.5% | 500 | 78.6% | 10.0% |
+| mr | 100.0% | 0.0% | 500 | 99.6% | 0.4% |
+| ms | 91.1% | 2.8% | 500 | 77.6% | 3.6% |
+| nb | 96.6% | 1.3% | 500 | 87.4% | 5.6% |
+| ne | 99.8% | 0.1% | 489 | 99.8% | 0.0% |
+| nl | 99.9% | 0.1% | 500 | 98.6% | 0.8% |
+| nn | 98.0% | 0.7% | 500 | 89.2% | 3.8% |
 | pa | 99.9% | 0.0% | 25 | 100.0% | 0.0% |
-| pl | 99.9% | 0.0% | 500 | 99.4% | 0.0% |
-| pt | 99.7% | 0.1% | 500 | 97.4% | 1.2% |
-| ro | 99.9% | 0.0% | 500 | 98.0% | 0.8% |
-| ru | 99.2% | 0.2% | 500 | 96.2% | 1.8% |
+| pl | 100.0% | 0.0% | 500 | 99.6% | 0.0% |
+| pt | 99.8% | 0.0% | 500 | 98.8% | 0.6% |
+| ro | 99.9% | 0.0% | 500 | 99.4% | 0.0% |
+| ru | 99.8% | 0.1% | 500 | 98.8% | 0.4% |
 | si | 100.0% | 0.0% | 9 | 100.0% | 0.0% |
-| sk | 99.7% | 0.2% | 500 | 86.4% | 6.8% |
-| sl | 99.7% | 0.2% | 345 | 84.1% | 8.1% |
-| sr | 84.1% | 5.7% | 500 | 35.0% | 18.0% |
-| sv | 99.6% | 0.4% | 500 | 92.6% | 3.2% |
+| sk | 99.7% | 0.2% | 500 | 93.8% | 2.0% |
+| sl | 99.7% | 0.0% | 345 | 94.2% | 2.9% |
+| sr | 100.0% | 0.0% | 500 | 81.0% | 7.8% |
+| sv | 99.9% | 0.1% | 500 | 96.2% | 0.8% |
 | ta | 100.0% | 0.0% | 51 | 100.0% | 0.0% |
 | te | 99.7% | 0.0% | 37 | 100.0% | 0.0% |
 | th | 99.9% | 0.0% | 500 | 99.8% | 0.0% |
-| tr | 100.0% | 0.0% | 500 | 99.4% | 0.2% |
-| uk | 100.0% | 0.0% | 500 | 95.2% | 2.2% |
-| ur | 100.0% | 0.0% | 285 | 99.6% | 0.4% |
-| vi | 100.0% | 0.0% | 500 | 99.8% | 0.2% |
-| zh-Hans | 93.8% | 0.6% | 265 | 78.9% | 0.4% |
-| zh-Hant | 93.4% | 0.8% | 287 | 77.0% | 1.7% |
+| tr | 100.0% | 0.0% | 500 | 99.0% | 0.6% |
+| uk | 100.0% | 0.0% | 500 | 98.2% | 0.6% |
+| ur | 100.0% | 0.0% | 285 | 100.0% | 0.0% |
+| vi | 100.0% | 0.0% | 500 | 100.0% | 0.0% |
+| zh-Hans | 98.4% | 0.2% | 265 | 80.4% | 0.0% |
+| zh-Hant | 99.4% | 0.0% | 287 | 80.8% | 0.3% |
 
 Each FLORES language has 1,012 held-out sentences. Small Tatoeba sample sizes for some scripts make their percentages less informative. `data/accuracy.json` records exact counts. `commonTest` checks an accuracy floor on the committed held-out subset and covers empty input, script routing and letter-weighted shares.
 
@@ -148,7 +148,7 @@ ktlint --format 'src/**/*.kt' '*.kts'
 
 `kotlin.native.enableKlibsCrossCompilation=true` allows all three Apple klibs and their publications to build on Linux. Simulator execution needs macOS; provision `build/dict-packs/` in the test process's working directory before running native tests. The Apple test compilation does not establish simulator runtime behavior.
 
-`data/core-tables.json`, `data/unicode16.json` and `data/detector.bin` are the reproducible core inputs. The core builder checks the committed model checksum and rejects any pack that differs from `data/core-pack.json`. Regeneration does not write Kotlin lookup data.
+`data/core-tables.json`, `data/mandarin-variants.txt`, `data/unicode16.json` and `data/detector.bin` are the reproducible core inputs. The core builder checks the committed model checksum and rejects any pack that differs from `data/core-pack.json`. Regeneration does not write Kotlin lookup data.
 
 `scripts/snapshot_tatoeba.py` documents snapshot acquisition and checks upstream export pins before accepting data. Weekly URLs change, so routine reproduction uses the committed snapshot. Japanese fixtures come from `scripts/ExportJapanese.java` using the pinned JVM artifacts; `data/japanese-input.txt` and `data/japanese-oracle.tsv` retain the inputs and results.
 

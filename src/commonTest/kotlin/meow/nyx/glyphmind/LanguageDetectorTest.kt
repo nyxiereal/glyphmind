@@ -13,7 +13,7 @@ class LanguageDetectorTest {
     @Test
     fun heldoutAccuracy() {
         val correct = heldout.count { (language, text) -> LanguageDetector.detect(text).language == language }
-        assertTrue(correct.toDouble() / heldout.size >= 0.80, "$correct / ${heldout.size}")
+        assertTrue(correct.toDouble() / heldout.size >= 0.94, "$correct / ${heldout.size}")
     }
 
     @Test
@@ -55,7 +55,7 @@ class LanguageDetectorTest {
         assertEquals(mapOf("unknown" to 1f), LanguageDetector.languageShare(listOf("𠀀𠀁")))
         val result = LanguageDetector.detect("𠮷野家")
         assertEquals("ja", result.language)
-        assertEquals(0.594930f, result.confidence, 0.00001f)
+        assertEquals(0.9631106f, result.confidence, 0.00001f)
         assertEquals(emptyMap(), LanguageDetector.languageShare(listOf("😀🎵🧡𝄞")))
     }
 
@@ -76,7 +76,61 @@ class LanguageDetectorTest {
     fun sharedChineseCharactersCanIdentifyTheLanguageWithoutAWritingSystem() {
         assertEquals("zh", LanguageDetector.detect("你好").language)
         assertEquals("zh", LanguageDetector.detect("你好世界").language)
-        assertEquals("zh", LanguageDetector.detect("好一朵美丽的茉莉花 芬芳美丽满枝桠").language)
+        assertEquals("zh-Hans", LanguageDetector.detect("好一朵美丽的茉莉花 芬芳美丽满枝桠").language)
+    }
+
+    @Test
+    fun chineseScriptFollowsDistinctCharacters() {
+        assertEquals("zh-Hans", LanguageDetector.detect("我爱你").language)
+        assertEquals("zh-Hant", LanguageDetector.detect("我愛你").language)
+        assertEquals("zh", LanguageDetector.detect("我爱你我愛你").language)
+        assertEquals("ja", LanguageDetector.detect("東京").language)
+    }
+
+    @Test
+    fun fullwidthLatinAndWordBoundariesMatchPlainText() {
+        val plain = LanguageDetector.detect("I will remember you")
+        assertEquals("en", plain.language)
+        assertEquals(plain, LanguageDetector.detect("Ｉ ｗｉｌｌ ｒｅｍｅｍｂｅｒ ｙｏｕ"))
+        assertEquals(plain, LanguageDetector.detect("I... will! remember, you"))
+    }
+
+    @Test
+    fun shortRelatedLanguageWindowsNeedIndependentEvidence() {
+        assertFalse(LanguageDetector.hasForeignPassage("Di mana kau berada sekarang", "id"))
+        assertFalse(LanguageDetector.hasForeignPassage("Jeg kan ikke leve uten deg", "nb"))
+        assertTrue(LanguageDetector.hasForeignPassage("Jeg kan ikke leve uden dig", "nb"))
+        assertTrue(LanguageDetector.hasForeignPassage("Jeg elsker deg mer enn du vet\nJeg kan ikke leve uden dig", "nb"))
+    }
+
+    @Test
+    fun shortRefrainsDoNotTriggerTranslation() {
+        for (text in listOf(
+            "Oh, oh OH!",
+            "ooh ooh ooh",
+            "oh yeah",
+            "da da da",
+            "la la la",
+            "boom boom boom",
+            "hello hello",
+            "baby baby baby",
+        )) {
+            assertEquals("unknown", LanguageDetector.detect(text).language, text)
+            assertFalse(LanguageDetector.hasForeignPassage(text, "en"), text)
+        }
+        assertEquals("unknown", LanguageDetector.detect("永遠 love").language)
+        assertEquals("en", LanguageDetector.detect("Oh, I will remember you").language)
+    }
+
+    @Test
+    fun sharedScriptsAndDistinctWords() {
+        assertEquals("sr", LanguageDetector.detect("Uvek ću biti uz tebe").language)
+        assertEquals("sr", LanguageDetector.detect("Увек ћу бити уз тебе").language)
+        assertEquals("nb", LanguageDetector.detect("Jeg elsker deg").language)
+        assertEquals("da", LanguageDetector.detect("Jeg elsker dig").language)
+        assertEquals("nn", LanguageDetector.detect("Eg elskar deg").language)
+        assertEquals("id", LanguageDetector.detect("Aku bisa melihat").language)
+        assertEquals("ms", LanguageDetector.detect("Saya mahu pulang").language)
     }
 
     @Test

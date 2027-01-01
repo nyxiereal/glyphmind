@@ -117,7 +117,7 @@ internal fun romanizeArabic(text: String): String {
     for (i in tokens.indices) {
         val token = tokens[i]
         if (token.any(::isArabicChar)) {
-            val hasNextWord = (i + 1 until tokens.size).any { idx -> tokens[idx].any(::isArabicChar) }
+            val hasNextWord = i + 2 < tokens.size && tokens[i + 1].all { it.isWhitespace() && it != '\n' && it != '\r' }
             result.append(romanizeArabicWord(token, hasNextWord))
         } else {
             result.append(token)
@@ -138,11 +138,21 @@ private fun romanizeArabicWord(
     if (depth >= MAX_PREFIX_DEPTH) return romanizeArabicWordBase(cleanWord, hasNextWord)
     val unvoweled = cleanWord.filter { it !in '\u064b'..'\u0652' && it != '\u0670' }
 
-    commonWords[unvoweled]?.let { if (cleanWord == unvoweled) return it }
+    commonWords[unvoweled]?.let { reading ->
+        if (cleanWord == unvoweled) return reading
+        // A lone mark can confirm a dictionary reading without supplying the missing vowels.
+        if (cleanWord.length == unvoweled.length + 1) {
+            if (reading.endsWith("an") && (cleanWord.endsWith("\u064bا") || cleanWord.endsWith("ا\u064b"))) return reading
+            val shadda = cleanWord.indexOf('\u0651')
+            if (shadda > 0) {
+                val sound = consonantRoman[cleanWord[shadda - 1]]
+                if (sound != null && sound + sound in reading) return reading
+            }
+        }
+    }
 
     checkArticleAndPrepositions(cleanWord)?.let { (prefixRom, remainder) ->
-        val remainderRom = if (remainder.isNotEmpty()) romanizeArabicWord(remainder, hasNextWord, depth + 1) else ""
-        return prefixRom + remainderRom
+        return prefixRom + romanizeArabicWord(remainder, hasNextWord, depth + 1)
     }
 
     // Written vowels take precedence over guessed prefixes and dictionary readings.
@@ -161,34 +171,40 @@ private fun romanizeArabicWord(
     return romanizeArabicWordBase(cleanWord, hasNextWord)
 }
 
+private fun articleEnd(
+    word: String,
+    prefix: String,
+): Int? {
+    var i = 0
+    for ((index, letter) in prefix.withIndex()) {
+        val ch = word.getOrNull(i) ?: return null
+        if (ch != letter && !(letter == 'ا' && ch == 'ٱ')) return null
+        i++
+        // The kasra on the lam in وَالِد rules out the article.
+        val expected =
+            when {
+                index == prefix.lastIndex -> '\u0652'
+                index != 0 -> continue
+                letter == 'ب' || letter == 'ل' -> '\u0650'
+                else -> '\u064e'
+            }
+        if (word.getOrNull(i) == expected) i++
+    }
+    return i.takeIf { i < word.length && word[i] in '\u0621'..'\u064a' }
+}
+
 private fun checkArticleAndPrepositions(cleanWord: String): Pair<String, String>? {
     for ((pref, prepRom) in articlePrefixes) {
-        if (cleanWord.startsWith(pref) && cleanWord.length > pref.length) {
-            var remainder = cleanWord.substring(pref.length)
-            val idx = remainder.indexOfFirst { it in '\u0621'..'\u064a' }
-            if (idx == -1) continue
-            val firstChar = remainder[idx]
-            remainder = remainder.substring(idx)
-            val isSun = firstChar in sunLetters
+        val start = articleEnd(cleanWord, pref) ?: continue
+        val firstChar = cleanWord[start]
+        val prefix = prepRom.ifEmpty { "a" }
+        if (firstChar !in sunLetters) return "${prefix}l-" to cleanWord.substring(start)
 
-            val artRom: String
-            if (isSun) {
-                val sunRom = sunLetterRoman[firstChar] ?: "l"
-                artRom = if (prepRom.isNotEmpty()) "${prepRom}$sunRom-" else "a$sunRom-"
-                var k = 1
-                while (k < remainder.length && remainder[k] in diacriticSet) k++
-                val diacRun = remainder.substring(1, k).filter { it != '\u0651' }
-                remainder = remainder[0] + diacRun + remainder.substring(k)
-            } else {
-                artRom =
-                    if (prepRom.isNotEmpty()) {
-                        if (pref == "لل") "lil-" else "${prepRom}l-"
-                    } else {
-                        "al-"
-                    }
-            }
-            return artRom to remainder
-        }
+        val sunRom = sunLetterRoman[firstChar] ?: "l"
+        var end = start + 1
+        while (end < cleanWord.length && cleanWord[end] in diacriticSet) end++
+        val marks = cleanWord.substring(start + 1, end).filter { it != '\u0651' }
+        return "$prefix$sunRom-" to (firstChar + marks + cleanWord.substring(end))
     }
     return null
 }
@@ -287,10 +303,13 @@ private fun romanizeVoweledWord(
 
         var j = i + 1
         var hasShadda = false
+        var hasSukun = false
         var vowelMark: Char? = null
         while (j < n && word[j] in diacriticSet) {
             if (word[j] == '\u0651') {
                 hasShadda = true
+            } else if (word[j] == '\u0652') {
+                hasSukun = true
             } else if (word[j] in vowelMarkSet) {
                 vowelMark = word[j]
             }
@@ -305,6 +324,10 @@ private fun romanizeVoweledWord(
                     when {
                         ch == 'آ' -> {
                             "aa"
+                        }
+
+                        ch == 'ا' && vowelMark == '\u064b' -> {
+                            ""
                         }
 
                         i == 0 -> {
@@ -342,9 +365,8 @@ private fun romanizeVoweledWord(
                 'و' -> {
                     when {
                         vowelMark != null || hasShadda -> "w"
-                        i == 0 || prev.isArabicVowelOrAlif() -> "w"
                         prevVowelMark == '\u064f' -> "u"
-                        prevVowelMark == '\u064e' -> "w"
+                        hasSukun || prevVowelMark == '\u064e' || i == 0 || prev.isArabicVowelOrAlif() -> "w"
                         nextLetter == null || nextLetter.isArabicVowelOrAlif() -> "u"
                         else -> "w"
                     }
@@ -353,13 +375,13 @@ private fun romanizeVoweledWord(
                 'ي' -> {
                     when {
                         i == 0 || prev == null -> "y"
-                        vowelMark != null -> "y"
+                        vowelMark != null || hasShadda || hasSukun || prevVowelMark == '\u064e' -> "y"
                         else -> "i"
                     }
                 }
 
                 'ى' -> {
-                    "a"
+                    if (prevVowelMark == '\u064b' || vowelMark == '\u064b') "" else "a"
                 }
 
                 'ة' -> {
@@ -380,6 +402,13 @@ private fun romanizeVoweledWord(
             sb.append(charRom)
         }
         sb.append(vowelSound(vowelMark))
+
+        // Plural verbs end in a silent alif after -uu or -aw.
+        if (ch == 'و' && nextLetter == 'ا' && j == n - 1 && vowelMark == null && !hasShadda &&
+            (prevVowelMark == '\u064f' || hasSukun)
+        ) {
+            break
+        }
 
         prevLetter = ch
         prevVowelMark = vowelMark

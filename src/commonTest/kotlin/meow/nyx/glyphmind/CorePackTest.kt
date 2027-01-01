@@ -67,6 +67,6 @@ class CorePackTest {
         val bytes = fixtureBytes("core.gmd")
         assertFails { CoreData(bytes.copyOf().also { it[0] = 0 }) }
         assertFails { CoreData(bytes + byteArrayOf(0)) }
-        assertEquals("GLD1", CoreData(bytes).model.copyOfRange(0, 4).decodeToString())
+        assertEquals("GLD2", CoreData(bytes).model.copyOfRange(0, 4).decodeToString())
     }
 }
