@@ -37,6 +37,45 @@ class MandarinRomanizerTest {
         }
 
     @Test
+    fun usesTheSamePhraseReadingsInBothScripts() {
+        val pairs =
+            listOf(
+                "长大 长夜 漫长 天长地久" to "長大 長夜 漫長 天長地久",
+                "乐队 乐团 乐谱 快乐" to "樂隊 樂團 樂譜 快樂",
+                "还好 还钱 还给 归还" to "還好 還錢 還給 歸還",
+                "以为 成为 为了 重复 重现 重温" to "以為 成為 為了 重複 重現 重溫",
+                "一个人 不一样 淹没" to "一個人 不一樣 淹沒",
+                "睡觉 觉得 记得 听得见" to "睡覺 覺得 記得 聽得見",
+            )
+        pairs.forEach { (simplified, traditional) ->
+            assertEquals(testRomanizer.romanizeMandarin(simplified), testRomanizer.romanizeMandarin(traditional), traditional)
+        }
+    }
+
+    @Test
+    fun distinguishesParticlesFromVerbsAndNouns() {
+        val corpus =
+            listOf(
+                "拿著 忍著 照著 閃著 追著" to "ná zhe rěn zhe zhào zhe shǎn zhe zhuī zhe",
+                "期待著 沉默著 流浪著 下著雨" to "qī dài zhe chén mò zhe liú làng zhe xià zhe yǔ",
+                "醒著 隔著 哼著 數著 圍著" to "xǐng zhe gé zhe hēng zhe shǔ zhe wéi zhe",
+                "執著" to "zhí zhuó",
+                "顯著 原著 土著 名著" to "xiǎn zhù yuán zhù tǔ zhù míng zhù",
+                "唱著歌 看著你 愛著他" to "chàng zhe gē kàn zhe nǐ ài zhe tā",
+                "牵着手 牽著手 流着眼泪" to "qiān zhe shǒu qiān zhe shǒu liú zhe yǎn lèi",
+                "着手 著眼 著作 著名 名著" to "zhuó shǒu zhuó yǎn zhù zuò zhù míng míng zhù",
+                "睡著 睡不着 睡得著 找不著" to "shuì zháo shuì bù zháo shuì de zháo zhǎo bù zháo",
+                "睡不著覺 睡得着觉 感覺" to "shuì bù zháo jiào shuì de zháo jiào gǎn jué",
+                "你唱得好 我得走了 我得到" to "nǐ chàng de hǎo wǒ děi zǒu le wǒ dé dào",
+                "愛得太深 變得陌生 看得見" to "ài de tài shēn biàn de mò shēng kàn de jiàn",
+                "我得病 得知 不得不 得，走" to "wǒ dé bìng dé zhī bù dé bù dé，zǒu",
+                "長髮 长路 长裙 有多長 成長" to "cháng fà cháng lù cháng qún yǒu duō cháng chéng zhǎng",
+                "重来 重來 重回 重要" to "chóng lái chóng lái chóng huí zhòng yào",
+            )
+        corpus.forEach { (input, expected) -> assertEquals(expected, testRomanizer.romanizeMandarin(input), input) }
+    }
+
+    @Test
     fun preservesPinyinReadingsWithTraditionalPhraseAndUnicodeCorrections() {
         // PinyinHelper fixtures with corrected traditional readings and intact foreign text.
         val corpus =
@@ -76,7 +115,7 @@ class MandarinRomanizerTest {
                 "嗯 呣 哟 唉 哪吒" to "ń ḿ yō āi né zhā",
                 "曾经 曾国藩 解放 解缙" to "céng jīng céng guó fān jiě fàng jiě jìn",
                 "不一样 一个人 看一看" to "bù yí yàng yí gè rén kàn yī kàn",
-                "得到了 跑得快 必须得" to "dé dào le pǎo dé kuài bì xū dé",
+                "得到了 跑得快 必须得" to "dé dào le pǎo de kuài bì xū děi",
                 "大夫 丈夫 头发 似的" to "dài fū zhàng fū tóu fà shì de",
             )
         corpus.forEach { (input, expected) -> assertEquals(expected, testRomanizer.romanizeMandarin(input), input) }

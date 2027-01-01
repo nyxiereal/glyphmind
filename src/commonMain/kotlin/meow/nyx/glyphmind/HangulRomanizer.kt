@@ -2,6 +2,9 @@
 package meow.nyx.glyphmind
 
 private const val NO_HANGUL_CODA = ' '
+private const val VOWEL_EO = 4
+private const val VOWEL_YEO = 6
+private const val VOWEL_I = 20
 private val HANGUL_ONSETS: String
     get() = DataTables.string("Hangul.HANGUL_ONSETS")
 private val HANGUL_CODAS: String
@@ -19,11 +22,20 @@ private val palatalCodas: Set<Char>
 private val nasalOnsets: Set<Char>
     get() = DataTables.charSet("Hangul.nasalOnsets")
 
-private data class HangulSyllable(
-    var onset: Char,
-    val vowel: Int,
-    var coda: Char,
-)
+private class HangulSyllable(
+    val spelling: Char,
+) {
+    var onset: Char
+    val vowel: Int
+    var coda: Char
+
+    init {
+        val code = spelling.code - 0xac00
+        onset = HANGUL_ONSETS[code / 588]
+        vowel = (code % 588) / 28
+        coda = HANGUL_CODAS[code % 28]
+    }
+}
 
 internal fun romanizeHangul(text: String): String {
     if (!DataTables.isReady) return text
@@ -37,16 +49,17 @@ internal fun romanizeHangul(text: String): String {
             }
             val syllables = mutableListOf<HangulSyllable>()
             while (index < composed.length && composed[index] in '\uac00'..'\ud7a3') {
-                val code = composed[index++].code - 0xac00
-                syllables += HangulSyllable(HANGUL_ONSETS[code / 588], (code % 588) / 28, HANGUL_CODAS[code % 28])
+                syllables += HangulSyllable(composed[index++])
             }
             for (i in 0 until syllables.lastIndex) {
-                assimilateHangul(syllables[i], syllables[i + 1])
+                assimilateHangul(syllables, i)
             }
             syllables.forEachIndexed { i, syllable ->
                 val liquid = syllable.onset == 'ㄹ' && syllables.getOrNull(i - 1)?.coda == 'ㄹ'
                 append(if (liquid) "l" else hangulInitials[HANGUL_ONSETS.indexOf(syllable.onset)])
-                append(hangulVowels[syllable.vowel])
+                // After palatalization, ㅕ in 져, 쪄 and 쳐 sounds like ㅓ.
+                val vowel = if (syllable.vowel == VOWEL_YEO && syllable.onset in "ㅈㅉㅊ") VOWEL_EO else syllable.vowel
+                append(hangulVowels[vowel])
                 append(
                     when (neutralHangulCoda(syllable.coda)) {
                         'ㄱ' -> "k"
@@ -81,39 +94,48 @@ private fun composeModernHangul(text: String): String =
     }
 
 // RR follows sound changes but retains written tense consonants and ㅢ.
-// shortcut: inserted ㄴ and morphology-sensitive compounds need lexical readings.
 private fun assimilateHangul(
-    left: HangulSyllable,
-    right: HangulSyllable,
+    syllables: List<HangulSyllable>,
+    index: Int,
 ) {
+    val left = syllables[index]
+    val right = syllables[index + 1]
     if (left.coda == NO_HANGUL_CODA) return
+
+    // Insert ㄴ at known compound boundaries before applying nasal or liquid assimilation.
     if (right.onset == 'ㅇ') {
-        val moved =
+        val next = syllables.getOrNull(index + 2)?.spelling
+        val insertN =
+            when (right.spelling) {
+                '잎' -> true
+                '약' -> left.spelling in "알물"
+                '여' -> next == '름' || next == '울'
+                '이' -> left.spelling == '솜' && next == '불'
+                else -> false
+            }
+        if (insertN) right.onset = 'ㄴ'
+    }
+    if (right.onset == 'ㅇ') {
+        val (remaining, moved) =
             when (left.coda) {
                 'ㅇ' -> return
-                'ㅎ' -> NO_HANGUL_CODA
-                'ㄶ' -> 'ㄴ'
-                'ㅀ' -> 'ㄹ'
-                else -> hangulCodaParts(left.coda).second
+                'ㅎ' -> NO_HANGUL_CODA to 'ㅇ'
+                'ㄶ' -> NO_HANGUL_CODA to 'ㄴ'
+                'ㅀ' -> NO_HANGUL_CODA to 'ㄹ'
+                else -> hangulCodaParts(left.coda)
             }
-        left.coda =
-            if (left.coda in hCodas) NO_HANGUL_CODA else hangulCodaParts(left.coda).first
-        if (moved != NO_HANGUL_CODA) {
-            right.onset =
-                if (right.vowel == 20) {
-                    when (moved) {
-                        'ㄷ' -> 'ㅈ'
-                        'ㅌ' -> 'ㅊ'
-                        else -> moved
-                    }
-                } else {
-                    moved
-                }
-        }
+        left.coda = remaining
+        right.onset =
+            when {
+                right.vowel != VOWEL_I -> moved
+                moved == 'ㄷ' -> 'ㅈ'
+                moved == 'ㅌ' -> 'ㅊ'
+                else -> moved
+            }
         return
     }
 
-    if (left.coda in hCodas && right.onset in aspirationOnsets) {
+    if (left.coda in hCodas && (right.onset in aspirationOnsets || right.onset == 'ㅅ')) {
         left.coda =
             when (left.coda) {
                 'ㄶ' -> 'ㄴ'
@@ -124,30 +146,48 @@ private fun assimilateHangul(
             when (right.onset) {
                 'ㄱ' -> 'ㅋ'
                 'ㄷ' -> 'ㅌ'
-                else -> 'ㅊ'
-            }
-        return
-    }
-    if (left.coda in palatalCodas && right.onset == 'ㅎ' && right.vowel == 20) {
-        left.coda = NO_HANGUL_CODA
-        right.onset = 'ㅊ'
-        return
-    }
-    if (left.coda in hCodas && right.onset == 'ㅅ') {
-        left.coda =
-            when (left.coda) {
-                'ㄶ' -> 'ㄴ'
-                'ㅀ' -> 'ㄹ'
-                else -> NO_HANGUL_CODA
+                'ㅈ' -> 'ㅊ'
+                else -> right.onset
             }
         return
     }
 
-    left.coda = neutralHangulCoda(left.coda)
+    // The suffix -히- aspirates the last consonant. Nouns such as 집현전 retain ㅎ.
+    if (right.spelling in "히힌힐힘힙혀혔") {
+        val (remaining, moved) = hangulCodaParts(left.coda)
+        val aspirated =
+            when {
+                moved == 'ㄱ' -> 'ㅋ'
+                moved == 'ㅂ' -> 'ㅍ'
+                moved == 'ㅈ' || moved in palatalCodas -> 'ㅊ'
+                else -> null
+            }
+        if (aspirated != null) {
+            left.coda = remaining
+            right.onset = aspirated
+            return
+        }
+    }
+
+    left.coda =
+        when {
+            left.spelling == '밟' -> 'ㅂ'
+            left.coda == 'ㄺ' && right.onset == 'ㄱ' && left.spelling !in "닭흙칡삵" -> 'ㄹ'
+            else -> neutralHangulCoda(left.coda)
+        }
     if (right.onset == 'ㄹ') {
-        when (left.coda) {
-            'ㄴ' -> left.coda = 'ㄹ'
-            'ㄱ', 'ㄷ', 'ㅂ', 'ㅁ', 'ㅇ' -> right.onset = 'ㄴ'
+        // A Sino-Korean suffix after a multisyllable base often takes ㄴ.
+        val nasalSuffix =
+            index > 0 &&
+                when (right.spelling) {
+                    '란' -> left.spelling !in "찬혼논"
+                    '력' -> left.spelling != '권' || syllables[index - 1].spelling == '공'
+                    '로' -> left.spelling != '난'
+                    else -> right.spelling in "량례론료류"
+                }
+        when {
+            left.coda == 'ㄴ' && !nasalSuffix -> left.coda = 'ㄹ'
+            left.coda in "ㄱㄴㄷㅂㅁㅇ" -> right.onset = 'ㄴ'
         }
     }
     if (left.coda == 'ㄹ' && right.onset == 'ㄴ') right.onset = 'ㄹ'

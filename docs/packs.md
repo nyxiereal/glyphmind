@@ -2,17 +2,23 @@
 
 Run `./gradlew buildDictionaryPacks` with Python 3 and JDK 21. It downloads checksum-pinned Maven Central and Unicode inputs into `build/`, then writes `build/dict-packs/core.gmd`, `japanese.gjp`, `mandarin.bin` and `manifest.json`. Repeated builds must match `data/packs.json`; the script rejects drift. `./gradlew buildCorePack` rebuilds core from the committed model and JSON tables without downloading upstream datasets. Core also matches `data/core-pack.json` and the model checksum in `data/accuracy.json`.
 
-Core uses the fixed release tag `dict-v2`. Japanese and Mandarin retain the compatible `dict-v1` assets. Keep the notices and license texts accessible with each release. Never replace a published pack under the same tag.
+This version installs `dict-v3` as `core-v3`. Older versions can keep using `core-v2` in the same directory. Japanese and Mandarin retain the compatible `dict-v1` assets. Keep the notices and license texts accessible with each release. Never replace a published pack under the same tag.
 
 All integers are big-endian. Strings use an unsigned 16-bit UTF-8 byte length. Runtime checks exact size and SHA-256 before parsing any format.
 
 ## GMD1
 
-Core starts with `GMD1`, a 32-bit model byte count and the GLD1 detector bytes. Three Unicode arrays follow in order: letter boundaries, mark boundaries and lowercase ranges. Each has a 32-bit count followed by signed 32-bit values.
+Core starts with `GMD1`, a 32-bit model byte count and the GLD2 detector bytes. Three Unicode arrays follow in order: letter boundaries, mark boundaries and lowercase ranges. Each has a 32-bit count followed by signed 32-bit values.
 
 A 16-bit table count precedes the script lookup tables. Each table contains a UTF-8 name, an 8-bit kind, a 32-bit row count and pairs of UTF-8 key/value strings. Kinds 0 through 6 are string maps, character maps, character sets, string sets, ordered pairs, indexed string arrays and strings. The decoder rejects invalid counts, duplicate keys/tables and trailing bytes.
 
 The immutable core includes all romanization lookup collections, Unicode data and detector weights. Algorithms and scalar spelling rules remain in Kotlin. No core data appears in the published JARs, sources or KLIBs.
+
+### GLD2
+
+After the magic, two unsigned 16-bit integers give the profile count and row width. Each profile has a language string and a script string. Profiles with competing languages come first. Each has one row of signed byte weights. Scripts with one candidate need no row. The last row stores signed Unihan variant votes indexed by code point minus U+4E00.
+
+An unsigned 16-bit count precedes the word tables. Each table starts with two 8-bit profile indices and an unsigned 16-bit entry count. Entries pair a 32-bit FNV-1a hash over lowercase code points with a signed byte score. Positive scores favor the first profile.
 
 ## GJP1
 

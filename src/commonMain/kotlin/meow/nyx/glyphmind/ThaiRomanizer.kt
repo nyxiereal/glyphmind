@@ -32,6 +32,7 @@ private const val SARA_AI_MAIMALAI = '\u0e44'
 private const val MAITAIKHU = '\u0e47' // The shortening mark has no sound of its own.
 private const val O_ANG = '\u0e2d'
 private const val WO_WAEN = '\u0e27'
+private const val RO_RUA = '\u0e23'
 private const val YO_YAK = '\u0e22'
 private const val NIKHAHIT = '\u0e4d' // Nikhahit can combine with sara aa.
 private const val HO_NAM = '\u0e2b' // Ho hip can act as a silent tone-class modifier.
@@ -82,10 +83,48 @@ private fun romanizeThaiRun(input: String): String {
         return next
     }
 
-    fun startsNextSyllable(index: Int): Boolean {
-        val next = text.getOrNull(afterMarks(index + 1))
-        return next in topBottomVowels || next == SARA_A || next == SARA_AA || next == SARA_AM ||
-            (text[index] in clusterLeaders && next in clusterSecond)
+    fun isCluster(
+        first: Char,
+        second: Char?,
+    ): Boolean =
+        first in clusterLeaders && second in clusterSecond &&
+            when {
+                second == WO_WAEN -> first in "กขค"
+                first == 'ต' -> second == RO_RUA
+                first == 'ผ' -> second == 'ล'
+                else -> true
+            }
+
+    fun isVowelSign(ch: Char?): Boolean = ch in topBottomVowels || ch == SARA_A || ch == SARA_AA || ch == SARA_AM
+
+    fun isVowelO(index: Int): Boolean {
+        val following = text.getOrNull(index + 1)
+        // The second อ can start อยู่ after the vowel in รออยู่.
+        if (following == O_ANG) return text.getOrNull(index + 2) == YO_YAK && isVowelSign(text.getOrNull(afterMarks(index + 3)))
+        if (isVowelSign(following)) return false
+        // In อยู่ and อยาก the o ang starts a new syllable. In คอย the yo yak is final.
+        return following != YO_YAK || !isVowelSign(text.getOrNull(afterMarks(index + 2)))
+    }
+
+    fun isDoubleRo(index: Int): Boolean {
+        if (text.getOrNull(index) != RO_RUA || text.getOrNull(index + 1) != RO_RUA) return false
+        // In ควรรัก the second ro rua starts a syllable with its own vowel.
+        val next = afterMarks(index + 2)
+        return !isVowelSign(text.getOrNull(next)) && !(text.getOrNull(next) == O_ANG && isVowelO(next))
+    }
+
+    fun isClosedUa(index: Int): Boolean =
+        text.getOrNull(index) == WO_WAEN && text.getOrNull(index + 1) in finalConsonant && !isDoubleRo(index + 1)
+
+    fun startsNextSyllable(
+        index: Int,
+        needsCoda: Boolean = false,
+    ): Boolean {
+        val nextIndex = afterMarks(index + 1)
+        val next = text.getOrNull(nextIndex)
+        if (isVowelSign(next)) return true
+        if (needsCoda) return false
+        return (next == O_ANG && isVowelO(nextIndex)) || isCluster(text[index], next)
     }
 
     fun leadingVowelFallback(ch: Char): String =
@@ -134,8 +173,8 @@ private fun romanizeThaiRun(input: String): String {
         var onset = initialConsonant.getValue(onsetCh)
         i++
 
-        // A silent leading ho hip modifies the next sonorant; leading o ang modifies yo yak in a fixed word set.
-        if (onsetCh == HO_NAM && i < n && text[i] in lowSonorantsAfterHo) {
+        // A leading ho hip can change the tone class without adding a sound.
+        if (onsetCh == HO_NAM && i < n && text[i] in lowSonorantsAfterHo && (hasLeadingVowel || !isClosedUa(i))) {
             onsetCh = text[i]
             onset = initialConsonant.getValue(onsetCh)
             i++
@@ -150,14 +189,15 @@ private fun romanizeThaiRun(input: String): String {
             continue
         }
 
-        if (onsetCh in clusterLeaders && i < n && text[i] in clusterSecond) {
-            val next2 = if (i + 1 < n) text[i + 1] else null
-            val looksLikeCluster =
-                next2 == null ||
-                    next2 in topBottomVowels || next2 == SARA_A || next2 == SARA_AA ||
-                    next2 == SARA_AM || next2 in skipChars || next2 == THANTHAKHAT ||
-                    next2 in finalConsonant || next2 in leadingVowels
-            if (looksLikeCluster) {
+        // In ดวง and กวน, wo waen is the vowel. In กวาง it belongs to the onset.
+        if (isCluster(onsetCh, text.getOrNull(i)) && !isDoubleRo(i)) {
+            val vowelWo =
+                if (hasLeadingVowel) {
+                    (leadingCh == SARA_E || leadingCh == SARA_AE) && text[i] == WO_WAEN && text.getOrNull(i + 1) !in initialConsonant
+                } else {
+                    isClosedUa(i)
+                }
+            if (!vowelWo) {
                 onset += clusterSecond.getValue(text[i])
                 i++
                 if (i < n && text[i] == THANTHAKHAT) {
@@ -167,19 +207,30 @@ private fun romanizeThaiRun(input: String): String {
             }
         }
 
+        var needsCoda = text.getOrNull(i) == MAITAIKHU
         i = afterMarks(i)
         var vowel = StringBuilder()
-        var coda = ""
+        var canTakeCoda = true
+        var doubleRo = false
         var hasVowel = onsetCh == '\u0e24' || onsetCh == '\u0e26'
         var shortOpenVowel = false
         if (hasVowel && text.getOrNull(i) == '\u0e45') i++
 
         if (hasLeadingVowel) {
             when {
+                leadingCh == SARA_AI_MAIMUAN || leadingCh == SARA_AI_MAIMALAI -> {
+                    vowel.append("ai")
+                    canTakeCoda = false
+                    if (leadingCh == SARA_AI_MAIMALAI && text.getOrNull(i) == YO_YAK && !startsNextSyllable(i)) {
+                        if (text.getOrNull(i + 1) !in initialConsonant || isVowelSign(text.getOrNull(i + 2))) i++
+                    }
+                }
+
                 i < n && text[i] == SARA_AA -> {
                     if (leadingCh == SARA_E) {
                         shortOpenVowel = i + 1 < n && text[i + 1] == SARA_A
                         vowel.append(if (shortOpenVowel) "o" else "ao")
+                        canTakeCoda = false
                         i += if (shortOpenVowel) 2 else 1
                     } else {
                         vowel.append(leadingVowelFallback(leadingCh!!))
@@ -226,23 +277,6 @@ private fun romanizeThaiRun(input: String): String {
             }
 
             i = afterMarks(i)
-            if (!shortOpenVowel && leadingCh != SARA_AI_MAIMUAN && leadingCh != SARA_AI_MAIMALAI &&
-                i < n && text[i] in finalConsonant && !startsNextSyllable(i)
-            ) {
-                val nxt = text[i]
-                val after = i + 1
-                if (after < n && text[after] == THANTHAKHAT) {
-                    i += 2
-                } else {
-                    if (nxt == YO_YAK && leadingCh == SARA_E && vowel.toString() == "e") {
-                        vowel = StringBuilder("oe")
-                    }
-                    coda = finalConsonant.getValue(nxt)
-                    i++
-                    while (i < n && text[i] in skipChars) i++
-                    if (i < n && text[i] == THANTHAKHAT) i++
-                }
-            }
         } else {
             loop@ while (i < n) {
                 val nxt = text[i]
@@ -260,22 +294,19 @@ private fun romanizeThaiRun(input: String): String {
                     }
 
                     nxt == MAI_HAN_AKAT -> {
-                        if (i + 1 < n && text[i + 1] == WO_WAEN &&
-                            (i + 2 >= n || text[i + 2] !in initialConsonant || text[i + 2] in finalConsonant)
-                        ) {
+                        val next = afterMarks(i + 1)
+                        if (text.getOrNull(next) == WO_WAEN) {
                             vowel.append("ua")
-                            hasVowel = true
-                            i += 2
-                            if (i < n && text[i] == SARA_A) {
-                                shortOpenVowel = true
-                                i++
-                                break@loop
-                            }
+                            canTakeCoda = false
+                            i = next + 1
+                            if (text.getOrNull(i) == SARA_A) i++
                         } else {
                             vowel.append("a")
-                            hasVowel = true
-                            i++
+                            needsCoda = true
+                            i = next
                         }
+                        hasVowel = true
+                        break@loop
                     }
 
                     nxt == SARA_I || nxt == SARA_II || nxt == SARA_UE || nxt == SARA_UEE ||
@@ -290,7 +321,12 @@ private fun romanizeThaiRun(input: String): String {
                         hasVowel = true
                         i++
                         val carrier = afterMarks(i)
-                        if (nxt == SARA_UEE && text.getOrNull(carrier) == O_ANG) i = carrier + 1
+                        if (nxt == SARA_UEE && text.getOrNull(carrier) == O_ANG) {
+                            canTakeCoda = false
+                            i = carrier + 1
+                            break@loop
+                        }
+                        needsCoda = nxt == SARA_I || nxt == SARA_UE || nxt == SARA_U
                     }
 
                     nxt == NIKHAHIT -> {
@@ -299,6 +335,7 @@ private fun romanizeThaiRun(input: String): String {
 
                     nxt == SARA_AM -> {
                         vowel.append("am")
+                        canTakeCoda = false
                         hasVowel = true
                         i++
                         break@loop
@@ -308,10 +345,6 @@ private fun romanizeThaiRun(input: String): String {
                         vowel.append("a")
                         hasVowel = true
                         i++
-                        if (i < n && text[i] == WO_WAEN && (i + 1 >= n || text[i + 1] !in initialConsonant)) {
-                            vowel.append("o")
-                            i++
-                        }
                         break@loop
                     }
 
@@ -319,66 +352,54 @@ private fun romanizeThaiRun(input: String): String {
                         i++
                     }
 
-                    nxt == WO_WAEN && !hasVowel -> {
-                        // Bare consonant plus wo waen and yo yak gives uai; wo waen alone needs a pronunciation dictionary.
-                        if (i + 1 < n && text[i + 1] == YO_YAK &&
-                            (i + 2 >= n || text[i + 2] !in initialConsonant || text[i + 2] in finalConsonant)
-                        ) {
-                            vowel.append("uai")
-                            hasVowel = true
-                            i += 2
-                        }
-                        break@loop
-                    }
-
-                    nxt in leadingVowels -> {
-                        break@loop
-                    }
-
-                    nxt == O_ANG && !hasVowel -> {
-                        val peek = i + 1
-                        val isVowelNucleus =
-                            peek >= n || text[peek] in finalConsonant ||
-                                text[peek] in skipChars || text[peek] == THANTHAKHAT
-                        if (isVowelNucleus) {
-                            vowel.append("o")
-                            hasVowel = true
-                            i++
-                        }
-                        break@loop
-                    }
-
-                    else -> {
-                        break@loop
-                    }
-                }
-            }
-
-            // A consonant carrying a vowel sign starts the next syllable rather than closing this one.
-            if (!shortOpenVowel && i < n && text[i] in finalConsonant) {
-                val nxt = text[i]
-                val after = i + 1
-                val afterCh = if (after < n) text[after] else null
-                when {
-                    startsNextSyllable(i) -> {}
-
-                    after < n && afterCh == THANTHAKHAT -> {
+                    !hasVowel && isDoubleRo(i) -> {
+                        vowel.append("a")
+                        doubleRo = true
+                        hasVowel = true
                         i += 2
+                        break@loop
+                    }
+
+                    !hasVowel && isClosedUa(i) -> {
+                        vowel.append("ua")
+                        hasVowel = true
+                        needsCoda = true
+                        i++
+                        break@loop
+                    }
+
+                    nxt == O_ANG && !hasVowel && isVowelO(i) -> {
+                        vowel.append("o")
+                        hasVowel = true
+                        i++
+                        break@loop
                     }
 
                     else -> {
-                        coda = finalConsonant.getValue(nxt)
-                        i++
-                        while (i < n && text[i] in skipChars) i++
-                        if (i < n && text[i] == THANTHAKHAT) i++
+                        break@loop
                     }
                 }
             }
+        }
 
-            if (!hasVowel) {
-                // Unwritten vowels are lexical; approximate closed syllables with o and open syllables with a.
-                vowel.append(if (coda.isNotEmpty()) "o" else "a")
+        // A written vowel starts a new syllable. A possible cluster cannot steal a required final.
+        var coda = ""
+        if (canTakeCoda && !shortOpenVowel && i < n && text[i] in finalConsonant && !startsNextSyllable(i, needsCoda)) {
+            val nxt = text[i++]
+            if (text.getOrNull(i) == THANTHAKHAT) {
+                i++
+            } else {
+                if (nxt == YO_YAK && leadingCh == SARA_E && vowel.toString() == "e") vowel = StringBuilder("oe")
+                coda = finalConsonant.getValue(nxt)
+                while (i < n && text[i] in skipChars) i++
+                if (text.getOrNull(i) == THANTHAKHAT) i++
             }
+        }
+
+        if (doubleRo && coda.isEmpty()) coda = "n"
+        if (!hasLeadingVowel && !hasVowel) {
+            // Unwritten vowels are lexical. Approximate closed syllables with o and open syllables with a.
+            vowel.append(if (coda.isNotEmpty()) "o" else "a")
         }
 
         out.append(onset).append(vowel).append(coda)

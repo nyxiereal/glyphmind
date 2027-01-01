@@ -60,7 +60,7 @@ internal class CoreData(
         val input = BinaryInput(bytes)
         require(input.readInt() == 0x474d4431) { "Unsupported core format" }
         model = input.readBytes(input.readInt())
-        require(model.size >= 8 && BinaryInput(model).readInt() == 0x474c4431) { "Unsupported detector format" }
+        require(model.size >= 8 && BinaryInput(model).readInt() == 0x474c4432) { "Unsupported detector format" }
         integers =
             listOf("Unicode.letterBounds", "Unicode.markBounds", "Unicode.lowercaseRanges").associateWith {
                 val count = input.readInt()

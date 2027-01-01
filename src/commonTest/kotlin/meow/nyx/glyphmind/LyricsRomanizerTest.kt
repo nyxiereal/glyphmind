@@ -72,6 +72,21 @@ class LyricsRomanizerTest {
         }
 
     @Test
+    fun shortHanReadingsFollowTheSongAcrossLatinAdLibsAndTimedWords() =
+        runBlocking {
+            val languages = setOf("Japanese", "Chinese")
+            val japanese = "一人\n君のことが好き"
+            val chinese = "世界\n我爱你\n你好世界"
+            assertEquals("hitori", testRomanizer.romanize(japanese, "一人", languages, false))
+            assertEquals("shì jiè", testRomanizer.romanize(chinese, "世界", languages, false))
+            assertEquals("Hello shì jiè", testRomanizer.romanize(chinese, "Hello 世界", languages, false))
+            val words = listOf(WordTimestamp("一", 0.0, 0.5, false), WordTimestamp("人", 0.5, 1.0, false))
+            assertEquals("hitori", testRomanizer.romanizeWords(japanese, "一人", words, languages, false)?.first)
+            assertEquals(setOf(Dictionaries.core, Dictionaries.japanese), testRomanizer.requiredDictionaries(japanese, languages))
+            assertEquals(setOf(Dictionaries.core, Dictionaries.mandarin), testRomanizer.requiredDictionaries(chinese, languages))
+        }
+
+    @Test
     fun chineseDominantLyricsKeepHanOnlyLinesMandarinWhenJapaneseAppears() =
         runBlocking {
             val fullText = "君\n你好世界\n我们一起唱歌\n君のことが好き"

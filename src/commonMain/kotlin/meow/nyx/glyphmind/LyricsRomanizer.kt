@@ -17,7 +17,7 @@ class LyricsRomanizer(
 ) {
     private fun ensureData(): Boolean = DataTables.isReady || dictionaries?.let(DataTables::loadInstalled) == true
 
-    private fun containsKana(text: String): Boolean = text.any { it in '\u3040'..'\u30ff' || it in '\uff66'..'\uff9f' }
+    private fun containsKana(text: String): Boolean = text.any { it in 'ぁ'..'ゖ' || it in 'ァ'..'ヺ' || it in 'ｦ'..'ﾝ' }
 
     private val preparationMutex = Mutex()
     private val japanese = MutableStateFlow<JapaneseDictionary?>(null)
@@ -87,13 +87,14 @@ class LyricsRomanizer(
         if (text.isBlank() || !ensureData()) return text
         val normalized = normalizeKana(text)
         val tokenizer = installedJapanese() ?: return if (containsJapaneseKanji(normalized)) text else romanizeKana(normalized)
-        if (!containsJapaneseKanji(normalized) && normalized.contains('ヴ')) return romanizeKana(normalized)
         val tokens = tokenizer.tokenize(normalized)
+        val compounds = DataTables.map("Lyrics.japaneseCompounds")
         var skipUntil = 0
         val readings =
             tokens.mapIndexedNotNull { i, token ->
                 if (i < skipUntil) return@mapIndexedNotNull null
-                for ((surface, reading) in DataTables.map("Lyrics.japaneseCompounds")) {
+                for ((surface, reading) in compounds) {
+                    if (!surface.startsWith(token.surface)) continue
                     var end = i
                     val joinedSurface = StringBuilder()
                     while (end < tokens.size && joinedSurface.length < surface.length) joinedSurface.append(tokens[end++].surface)
@@ -102,8 +103,17 @@ class LyricsRomanizer(
                         return@mapIndexedNotNull reading
                     }
                 }
-                if (token.surface == "人" && personCounterReading(tokens, i - 1) != null) return@mapIndexedNotNull null
-                personCounterReading(tokens, i)?.let { return@mapIndexedNotNull it }
+                val next = tokens.getOrNull(i + 1)
+                if (next != null) {
+                    val counter =
+                        if (next.surface == "人") personCounterReading(tokens, i) else contractedCounterReading(token, next)
+                    if (counter != null) {
+                        skipUntil = i + 2
+                        return@mapIndexedNotNull counter
+                    }
+                }
+                // IPADIC changes ヴ to バ in words such as ヴァイオリン. Keep the spelling local to the loanword.
+                if ('ヴ' in token.surface && token.surface.all { it in 'ァ'..'ヺ' || it == 'ー' }) return@mapIndexedNotNull token.surface
                 if (token.reading.isBlank() && containsJapaneseKanji(token.surface)) return text
                 token.reading.ifBlank { token.surface }.takeIf(String::isNotBlank)
             }
@@ -112,15 +122,15 @@ class LyricsRomanizer(
                 readings.forEachIndexed { i, reading ->
                     append(reading)
                     val next = readings.getOrNull(i + 1) ?: return@forEachIndexed
-                    // IPADIC leaves a colloquial ー (いーよ, もー) as its own token; it lengthens the previous vowel.
-                    if (reading.last() != 'っ' && reading.last() != 'ッ' && next.first() != 'ー') append(' ')
+                    // IPADIC can split off a small kana or a colloquial long vowel, as in いーよ and やったぁ.
+                    if (reading.last() !in "っッ" && next.first() !in "ーぁぃぅぇぉゃゅょァィゥェォャュョ") append(' ')
                 }
             }
         return romanizeKana(joined)
             .replace(Regex(" {2,}"), " ")
-            .replace(Regex("\\s+([，。！？,.!?;:」』）】〉》])"), "$1")
+            .replace(Regex("\\s+([、，。！？,.!?;:」』）】〉》])"), "$1")
             .replace(Regex("([「『（【〈《])\\s+"), "$1")
-            .replace(Regex("([，。！？,.!?;:])(?=[a-zA-Z0-9])"), "$1 ")
+            .replace(Regex("([、，。！？,.!?;:])(?=[a-zA-Z0-9])"), "$1 ")
             .trim()
     }
 
@@ -129,10 +139,11 @@ class LyricsRomanizer(
         tokens: List<JapaneseDictionary.Token>,
         index: Int,
     ): String? {
-        if (tokens.getOrNull(index + 1)?.surface != "人") return null
+        val number = tokens[index].surface
+        if (number == "四" || number == "4" || number == "４") return "ヨニン"
         val previous = tokens.getOrNull(index - 1)?.surface?.lastOrNull()
         if (previous != null && previous in japaneseNumerals) return null
-        return DataTables.map("Lyrics.personCounters")[tokens.getOrNull(index)?.surface]
+        return DataTables.map("Lyrics.personCounters")[number]
     }
 
     private val japaneseNumerals: String get() = DataTables.string("Lyrics.japaneseNumerals")
@@ -178,32 +189,23 @@ class LyricsRomanizer(
     private fun usesJapaneseReading(
         line: String,
         enabledLanguages: Set<String>,
-        prefersJapaneseHan: Boolean,
-    ): Boolean =
-        "Japanese" in enabledLanguages &&
-            (
-                containsKana(line) ||
-                    (
-                        containsJapaneseKanji(line) &&
-                            when {
-                                "Chinese" !in enabledLanguages -> {
-                                    true
-                                }
-
-                                line.count(Char::isLetter) < 2 -> {
-                                    prefersJapaneseHan
-                                }
-
-                                else -> {
-                                    when (LanguageDetector.detect(line).language) {
-                                        "ja" -> true
-                                        "zh", "zh-Hans", "zh-Hant" -> false
-                                        else -> prefersJapaneseHan
-                                    }
-                                }
-                            }
-                    )
-            )
+        prefersJapaneseHan: Boolean?,
+    ): Boolean {
+        if ("Japanese" !in enabledLanguages) return false
+        if (containsKana(line)) return true
+        if (!containsJapaneseKanji(line)) return false
+        if ("Chinese" !in enabledLanguages) return true
+        // Latin ad libs should not decide how to read the Han characters.
+        val han = line.filter { it in '\u4e00'..'\u9fff' }
+        if (han.length < 2) return prefersJapaneseHan == true
+        val detection = LanguageDetector.detect(han)
+        if (prefersJapaneseHan != null && han.length <= 2 && detection.confidence < 0.95f) return prefersJapaneseHan
+        return when (detection.language) {
+            "ja" -> true
+            "zh", "zh-Hans", "zh-Hant" -> false
+            else -> prefersJapaneseHan == true
+        }
+    }
 
     suspend fun romanize(
         fullText: String,
@@ -226,7 +228,12 @@ class LyricsRomanizer(
         detectionText: String,
     ): String? {
         val hasCjk = containsJapaneseKanji(line)
-        val isJapanese = usesJapaneseReading(line, enabledLanguages, prefersJapaneseHanReading(fullText, enabledLanguages))
+        val isJapanese =
+            "Japanese" in enabledLanguages &&
+                (
+                    containsKana(line) ||
+                        (hasCjk && usesJapaneseReading(line, enabledLanguages, prefersJapaneseHanReading(fullText, enabledLanguages)))
+                )
         val isChinese = !isJapanese && "Chinese" in enabledLanguages && hasCjk
 
         return when {
@@ -282,7 +289,7 @@ class LyricsRomanizer(
 
     private fun romanizationRuns(text: String): List<IntRange> {
         val scripts = text.mapNotNull(::romanizationScript).filterNot { it == "Other" }.toSet()
-        val mixedCjkPassages = "CJK" in scripts && text.any { it in "。！？!?;；\n" } && normalizeKana(text).any { it in '\u3040'..'\u30ff' }
+        val mixedCjkPassages = "CJK" in scripts && text.any { it in "。！？!?;；\n" } && containsKana(text)
         if (scripts.size < 2 && !mixedCjkPassages) return listOf(text.indices)
         return buildList {
             var start = 0
@@ -337,7 +344,13 @@ class LyricsRomanizer(
             val isJapanese = usesJapaneseReading(normalizeKana(lineToProcess), enabledLanguages, prefersJapanese)
             val guideTexts = normalizeTimedKana(words, "Japanese" in enabledLanguages)
             val guideSource = guideTexts.mapIndexed { i, text -> text + if (words[i].hasTrailingSpace) " " else "" }.joinToString("")
-            val passages = romanizationRuns(guideSource).map { it to guideSource.substring(it) }
+            val passages =
+                romanizationRuns(guideSource).map { range ->
+                    val passage = guideSource.substring(range)
+                    val japanese = usesJapaneseReading(passage, enabledLanguages, prefersJapanese)
+                    val chinese = !japanese && "Chinese" in enabledLanguages && containsJapaneseKanji(passage)
+                    Triple(range, japanese, chinese)
+                }
 
             var sourceOffset = 0
             val isolatedGuides =
@@ -346,7 +359,7 @@ class LyricsRomanizer(
                         val wordOffset = sourceOffset
                         val wordEnd = wordOffset + guideTexts[wordIndex].length
                         sourceOffset = wordEnd + if (word.hasTrailingSpace) 1 else 0
-                        passages.joinToString("") { (range, passage) ->
+                        passages.joinToString("") { (range, japanesePassage, chinesePassage) ->
                             val start = maxOf(wordOffset, range.first)
                             val end = minOf(wordEnd, range.last + 1)
                             if (start >= end) return@joinToString ""
@@ -354,14 +367,13 @@ class LyricsRomanizer(
                             val leading = part.takeWhile(Char::isWhitespace)
                             val trailing = if (part.isNotBlank()) part.takeLastWhile(Char::isWhitespace) else ""
                             val content = part.trim()
-                            val japanesePassage = usesJapaneseReading(passage, enabledLanguages, prefersJapanese)
                             val converted =
                                 when {
                                     japanesePassage -> {
                                         romanizeJapanese(content)
                                     }
 
-                                    "Chinese" in enabledLanguages && containsJapaneseKanji(passage) -> {
+                                    chinesePassage -> {
                                         romanizeMandarin(content)
                                     }
 
@@ -380,7 +392,7 @@ class LyricsRomanizer(
             val aligned = alignRomanizationAnchors(lineRoman, isolatedGuides, words)
             val romanWords =
                 words.mapIndexed { i, word ->
-                    val alignedText = aligned.getOrNull(i)?.takeIf { it.isNotBlank() } ?: isolatedGuides[i]
+                    val alignedText = aligned[i]
                     word.copy(text = if (word.hasTrailingSpace) alignedText.trimEnd() else alignedText)
                 }
 
@@ -423,25 +435,32 @@ class LyricsRomanizer(
                     .trimEnd()
                     .lastOrNull()
                     ?.let { it == 'っ' || it == 'ッ' } == true
-            val consonant = guides.getOrNull(i + 1)?.firstOrNull()?.takeIf { it in 'a'..'z' }
-            if (endsWithSokuon && consonant != null) guide.filterNot { it == 'っ' || it == 'ッ' } + consonant else guide
+            val consonant = guides.getOrNull(i + 1)?.firstOrNull()?.let(::doubledConsonant)
+            if (endsWithSokuon && !words[i].hasTrailingSpace && consonant != null) guide + consonant else guide
+        }
+
+    private fun doubledConsonant(initial: Char): Char? =
+        when (initial) {
+            'c' -> 't'
+            in "bdfghjkpstvz" -> initial
+            else -> null
         }
 
     private fun prefersJapaneseHanReading(
         fullText: String,
         enabledLanguages: Set<String>,
-    ): Boolean {
+    ): Boolean? {
         if ("Chinese" !in enabledLanguages) return true
         if ("Japanese" !in enabledLanguages) return false
         var japaneseLines = 0
         var hanOnlyLines = 0
-        // shortcut: Infer language from script-bearing lines until providers expose language metadata.
-        normalizeKana(fullText).lineSequence().forEach { line ->
+        fullText.lineSequence().forEach { line ->
             when {
                 containsKana(line) -> japaneseLines++
                 line.any { it in '\u3400'..'\u9fff' } -> hanOnlyLines++
             }
         }
+        if (japaneseLines == 0 && hanOnlyLines < 2) return null
         return japaneseLines > 0 && japaneseLines >= hanOnlyLines
     }
 
@@ -457,79 +476,93 @@ class LyricsRomanizer(
         if (n == 0) return romanizedGuides.map { "" }
         if ((m + 1L) * (n + 1L) > maxAlignmentCells) return romanizedGuides
 
-        val dp = Array(m + 1) { DoubleArray(n + 1) { Double.MAX_VALUE } }
-        val path = Array(m + 1) { IntArray(n + 1) { -1 } }
+        if (m == 1) return listOf(fullText)
+        if (romanizedGuides.all { it.isBlank() }) {
+            val first = words.indexOfFirst { it.text.isNotBlank() }.coerceIn(0, m - 1)
+            return List(m) { if (it == first) fullText else "" }
+        }
 
-        dp[0][0] = 0.0
+        var previous = DoubleArray(n + 1) { Double.MAX_VALUE }
+        var current = DoubleArray(n + 1)
+        val path = Array(m) { IntArray(n + 1) }
 
-        for (i in 1..m) {
-            val guideRom = romanizedGuides[i - 1]
-            val origWordText = words.getOrNull(i - 1)?.text.orEmpty()
-            val isLatin = isPurelyLatinScript(origWordText)
-            val unchanged = guideRom == origWordText && guideRom.isNotBlank() && fullText.contains(guideRom.trim())
-            val guideLen = guideRom.length
-
-            val minLen =
-                if (guideRom.isEmpty()) {
-                    0
-                } else if (isLatin) {
-                    (guideLen - 1).coerceAtLeast(1)
-                } else {
-                    1
+        previous[0] = 0.0
+        for (i in romanizedGuides.indices) {
+            val word = words.getOrNull(i)
+            val original = word?.text.orEmpty()
+            val isolated = romanizedGuides[i]
+            val unchanged = isolated == original && isolated.isNotBlank() && fullText.contains(isolated.trim())
+            val isLatin = word != null && isPurelyLatinScript(original)
+            val trailingSpace = word?.hasTrailingSpace == true
+            // Supply a neutral vowel or silent onset to read a jamo split from its syllable.
+            val jamo = isolated.singleOrNull()?.takeIf { !unchanged && isolated == original && DataTables.isReady }
+            val guide =
+                when (jamo) {
+                    in '\u1100'..'\u1112' -> romanizeHangul("${jamo}ᅡ").dropLast(1)
+                    in '\u1161'..'\u1175' -> romanizeHangul("ᄋ$jamo")
+                    in '\u11a8'..'\u11c2' -> romanizeHangul("아$jamo").drop(1)
+                    else -> isolated
                 }
-            val maxLen = if (isLatin) guideLen + 3 else (guideLen * 3 + 3).coerceAtLeast(15)
+            val minLen =
+                when {
+                    isLatin && unchanged -> (guide.length - 1).coerceAtLeast(1)
+                    guide.isNotEmpty() && guide.isBlank() && fullText.contains(guide) -> 1
+                    else -> 0
+                }
+            val maxLen =
+                when {
+                    guide.isEmpty() -> if (trailingSpace) 1 else 0
+                    isLatin -> guide.length + 3
+                    else -> (guide.length * 3 + 3).coerceAtLeast(15)
+                }
+
+            // The consonant borrowed by a small tsu can disappear before a vowel.
+            val skipCost =
+                when {
+                    guide.isBlank() -> 0.0
+                    original.length == 1 && original[0] in "っッｯ" -> 1.5
+                    isLatin -> 50.0
+                    else -> guide.trim().length * 1.8 + 0.5
+                }
 
             for (j in 0..n) {
                 var bestLocalCost = Double.MAX_VALUE
                 var bestPrevJ = -1
 
-                for (len in minLen..if (guideRom.isEmpty()) 0 else maxLen) {
+                for (len in minLen..minOf(j, maxLen)) {
                     val k = j - len
-                    if (k < 0) break
-
-                    if (dp[i - 1][k] == Double.MAX_VALUE) continue
+                    if (previous[k] == Double.MAX_VALUE) continue
 
                     val candidate = fullText.substring(k, j)
-                    if (unchanged && candidate.trim() != guideRom.trim()) continue
-                    val segmentCost = calculateMatchCost(candidate, guideRom, isLatin)
-                    val totalCost = dp[i - 1][k] + segmentCost
+                    if (guide.isEmpty() && candidate.isNotBlank()) continue
+                    if (unchanged && candidate.trim() != guide.trim()) continue
+                    val segmentCost = if (candidate.isBlank()) skipCost else calculateMatchCost(candidate, guide, isLatin)
+                    val spaceBonus = if (trailingSpace && candidate.endsWith(' ')) 1.0 else 0.0
+                    val totalCost = previous[k] + segmentCost - spaceBonus
 
-                    if (totalCost < bestLocalCost) {
+                    if (totalCost < bestLocalCost || (totalCost == bestLocalCost && candidate == guide)) {
                         bestLocalCost = totalCost
                         bestPrevJ = k
                     }
                 }
 
-                dp[i][j] = bestLocalCost
+                current[j] = bestLocalCost
                 path[i][j] = bestPrevJ
             }
+            val temp = previous
+            previous = current
+            current = temp
         }
+
+        if (previous[n] == Double.MAX_VALUE) return romanizedGuides
 
         val results = MutableList(m) { "" }
-        var currJ = n
-
-        if (dp[m][n] == Double.MAX_VALUE) {
-            return romanizedGuides
+        var end = n
+        for (i in romanizedGuides.indices.reversed()) {
+            val start = path[i][end]
+            results[i] = fullText.substring(start, end)
+            end = start
         }
-
-        for (i in m downTo 1) {
-            val prevJ = path[i][currJ]
-            if (prevJ == -1) {
-                results[i - 1] = ""
-            } else {
-                results[i - 1] = fullText.substring(prevJ, currJ)
-                currJ = prevJ
-            }
-        }
-
-        if (currJ > 0 && results.isNotEmpty()) {
-            results[0] = fullText.substring(0, currJ) + results[0]
-        }
-        val totalLen = results.sumOf { it.length }
-        if (totalLen < n && results.isNotEmpty()) {
-            results[results.lastIndex] += fullText.substring(totalLen)
-        }
-
         return results
     }
 
@@ -540,8 +573,6 @@ class LyricsRomanizer(
     ): Double {
         val cTrim = candidate.trim()
         val gTrim = guide.trim()
-
-        if (cTrim.isEmpty() && gTrim.isNotEmpty()) return 50.0
 
         val cLower = stripAccents(cTrim.lowercase())
         val gLower = stripAccents(gTrim.lowercase())
@@ -578,25 +609,21 @@ class LyricsRomanizer(
         s1: String,
         s2: String,
     ): Int {
-        val m = s1.length
-        val n = s2.length
-        val dp = Array(m + 1) { IntArray(n + 1) }
+        if (s1 == s2) return 0
+        if (s1.isEmpty()) return s2.length
+        if (s2.isEmpty()) return s1.length
 
-        for (i in 0..m) dp[i][0] = i
-        for (j in 0..n) dp[0][j] = j
-
-        for (i in 1..m) {
-            for (j in 1..n) {
-                val cost = if (s1[i - 1] == s2[j - 1]) 0 else 1
-                dp[i][j] =
-                    minOf(
-                        dp[i - 1][j] + 1,
-                        dp[i][j - 1] + 1,
-                        dp[i - 1][j - 1] + cost,
-                    )
+        val row = IntArray(s2.length + 1) { it }
+        for (i in s1.indices) {
+            var diagonal = row[0]
+            row[0] = i + 1
+            for (j in s2.indices) {
+                val above = row[j + 1]
+                row[j + 1] = minOf(above + 1, row[j] + 1, diagonal + if (s1[i] == s2[j]) 0 else 1)
+                diagonal = above
             }
         }
-        return dp[m][n]
+        return row.last()
     }
 
     fun isPurelyLatinScript(text: String): Boolean {
@@ -614,24 +641,17 @@ class LyricsRomanizer(
         enabledLanguages: Set<String>,
     ): String {
         val languages = enabledLanguages.intersect(cyrillicLanguages)
-        val detected =
-            LanguageDetector
-                .detect(
-                    detectionText
-                        .map {
-                            if (it in '\u0400'..'\u052f' ||
-                                it.isWhitespace()
-                            ) {
-                                it
-                            } else {
-                                ' '
-                            }
-                        }.joinToString(""),
-                ).language
         val language =
             if (languages.size == 1) {
                 languages.single()
             } else {
+                val sample =
+                    buildString(detectionText.length) {
+                        for (char in detectionText) {
+                            append(if (char in '\u0400'..'\u052f' || char.isWhitespace()) char else ' ')
+                        }
+                    }
+                val detected = LanguageDetector.detect(sample).language
                 val name =
                     when (detected) {
                         "uk" -> "Ukrainian"
@@ -645,11 +665,13 @@ class LyricsRomanizer(
                     }
                 name?.takeIf { it in languages } ?: "Russian".takeIf { it in languages } ?: return text
             }
-        val overrides =
-            if (language in setOf("Ukrainian", "Bulgarian", "Belarusian", "Serbian")) {
-                DataTables.chars("Lyrics.cyrillic$language")
-            } else {
-                emptyMap()
+        val overrides = if (language == "Russian") emptyMap() else DataTables.chars("Lyrics.cyrillic$language")
+        val base = cyrillic
+        val beforeYe =
+            when (language) {
+                "Russian" -> "аеёиоуыэюяйъь"
+                "Belarusian" -> "аеёіоуыэюяўь"
+                else -> null
             }
         val normalized =
             text
@@ -667,18 +689,37 @@ class LyricsRomanizer(
                 .replace("К\u0301", "Ќ")
                 .replace("и\u0300", "ѝ")
                 .replace("И\u0300", "Ѝ")
-        return buildString {
+                .replace("е\u0300", "ѐ")
+                .replace("Е\u0300", "Ѐ")
+
+        fun neighbor(
+            index: Int,
+            step: Int,
+        ): Char? {
+            var i = index + step
+            while (i in normalized.indices && normalized[i] in '\u0300'..'\u036f') i += step
+            return normalized.getOrNull(i)?.takeIf { it in '\u0400'..'\u052f' }
+        }
+
+        return buildString(normalized.length) {
             normalized.forEachIndexed { index, char ->
-                val mapped = overrides[char.lowercaseChar()] ?: cyrillic[char.lowercaseChar()]
+                if (char !in '\u0400'..'\u052f') {
+                    append(char)
+                    return@forEachIndexed
+                }
+                val lower = char.lowercaseChar()
+                val previous = neighbor(index, -1)
+                val mapped =
+                    when {
+                        lower == 'е' && beforeYe != null && (previous == null || previous.lowercaseChar() in beforeYe) -> "ye"
+                        lower == 'г' && previous?.lowercaseChar() == 'з' && language == "Ukrainian" -> "gh"
+                        else -> overrides[lower] ?: base[lower]
+                    }
                 append(
                     when {
                         mapped == null -> char.toString()
-
                         !char.isUpperCase() -> mapped
-
-                        normalized.getOrNull(index + 1)?.isUpperCase() == true ||
-                            normalized.getOrNull(index - 1)?.isUpperCase() == true -> mapped.uppercase()
-
+                        previous?.isUpperCase() == true || neighbor(index, 1)?.isUpperCase() == true -> mapped.uppercase()
                         else -> mapped.replaceFirstChar(Char::uppercaseChar)
                     },
                 )
@@ -688,40 +729,44 @@ class LyricsRomanizer(
 
     fun romanizeKana(text: String): String {
         if (!ensureData()) return text
+        val readings = kana
         val normalized =
-            normalizeKana(text)
-                .map { char ->
-                    if (char in 'ァ'..'ヶ') (char.code - 0x60).toChar() else char
-                }.joinToString("")
+            buildString(text.length) {
+                for (char in normalizeKana(text)) append(if (char in 'ァ'..'ヶ') (char.code - 0x60).toChar() else char)
+            }
         return buildString(normalized.length * 2) {
             var index = 0
             while (index < normalized.length) {
-                if (normalized[index] == 'ー') {
+                val char = normalized[index]
+                if (char == 'ー') {
                     val lastVowel = lastOrNull()?.lowercaseChar()?.takeIf { it in "aeiou" }
                     if (lastVowel != null) append(lastVowel)
                     index++
                     continue
                 }
-                if (normalized[index] == 'っ') {
-                    val next =
-                        normalized
-                            .getOrNull(index + 1)
-                            ?.toString()
-                            ?.let { kana[it] }
-                            ?.firstOrNull()
-                    if (next != null) append(next)
+                if (char == 'っ') {
                     index++
                     continue
                 }
-                val two = normalized.substring(index, (index + 2).coerceAtMost(normalized.length))
-                val mappedTwo = kana[two]
-                if (mappedTwo != null) {
-                    append(mappedTwo)
-                    index += 2
+                val pair =
+                    if (index + 1 < normalized.length && normalized[index + 1] in "ゃゅょぁぃぅぇぉゎ") {
+                        val key = normalized.substring(index, index + 2)
+                        readings[key]
+                    } else {
+                        null
+                    }
+                val reading = pair ?: readings[char.toString()]
+                if (reading == null) {
+                    append(char)
                 } else {
-                    append(kana[normalized[index].toString()] ?: normalized[index])
-                    index++
+                    val initial = reading.first()
+                    when (normalized.getOrNull(index - 1)) {
+                        'ん' -> if (initial in "aeiouy") append('\'')
+                        'っ' -> doubledConsonant(initial)?.let { append(it) }
+                    }
+                    append(reading)
                 }
+                index += if (pair == null) 1 else 2
             }
         }
     }

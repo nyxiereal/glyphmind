@@ -26,10 +26,10 @@ data class DictionaryPack(
 object Dictionaries {
     val core =
         DictionaryPack(
-            "core-v2",
-            "https://github.com/nyxiereal/glyphmind/releases/download/dict-v2/core.gmd",
-            706349,
-            "0829fe3116cf0b04f490fc249ba552c54b4b203f40cb06aad5280d6264d7adfd",
+            "core-v3",
+            "https://github.com/nyxiereal/glyphmind/releases/download/dict-v3/core.gmd",
+            1028898,
+            "36e87b112f2c7d0d5749044b6017f9d5628fd33b258594c0d28699efea9271e4",
         )
     val japanese =
         DictionaryPack(

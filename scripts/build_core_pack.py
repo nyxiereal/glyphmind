@@ -26,6 +26,9 @@ def main():
         values = unicode[name]
         binary += struct.pack(f">I{len(values)}i", len(values), *values)
     tables = json.loads((ROOT / "data/core-tables.json").read_text())
+    aliases = dict((ROOT / "data/mandarin-variants.txt").read_text().split())
+    aliases.update(tables["Mandarin.aliases"]["rows"])
+    tables["Mandarin.aliases"]["rows"] = sorted(aliases.items())
     binary += struct.pack(">H", len(tables))
     for name, table in tables.items():
         rows = table["rows"]
@@ -36,7 +39,7 @@ def main():
     output = DEST / "core.gmd"
     output.write_bytes(binary)
     pin = {"size": len(binary), "sha256": hashlib.sha256(binary).hexdigest(),
-           "url": "https://github.com/nyxiereal/glyphmind/releases/download/dict-v2/core.gmd"}
+           "url": "https://github.com/nyxiereal/glyphmind/releases/download/dict-v3/core.gmd"}
     committed = ROOT / "data/core-pack.json"
     if committed.exists():
         assert json.loads(committed.read_text()) == pin, "Core data changed; review and update its pin"

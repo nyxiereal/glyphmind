@@ -46,11 +46,43 @@ class Bits:
             self.write(0, 8 - self.length)
 
 
-def main():
+def unihan_data():
     CACHE.mkdir(parents=True, exist_ok=True)
     DEST.mkdir(parents=True, exist_ok=True)
-    unihan = download("Unihan.zip", "https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip",
+    return download("Unihan.zip", "https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip",
                       "f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e")
+
+
+def han_variants():
+    traditional, simplified = set(), set()
+    with zipfile.ZipFile(io.BytesIO(unihan_data())) as archive:
+        for line in archive.read("Unihan_Variants.txt").decode().splitlines():
+            if not line or line.startswith("#"):
+                continue
+            cp, field, _ = line.split("\t")
+            if field == "kSimplifiedVariant":
+                traditional.add(chr(int(cp[2:], 16)))
+            if field == "kTraditionalVariant":
+                simplified.add(chr(int(cp[2:], 16)))
+    return traditional - simplified, simplified - traditional
+
+
+def phrase_variants(unihan, alphabet, readings):
+    # Reuse a simplified phrase only for an unambiguous mapping with the same base reading.
+    pairs = []
+    with zipfile.ZipFile(io.BytesIO(unihan)) as archive:
+        for line in archive.read("Unihan_Variants.txt").decode().splitlines():
+            if not line or line.startswith("#"): continue
+            cp, field, value = line.split("\t")
+            if field != "kSimplifiedVariant" or " " in value: continue
+            src, dst = chr(int(cp[2:], 16)), chr(int(value[2:], 16))
+            if src != dst and src in readings and dst in alphabet and readings[src] == readings.get(dst):
+                pairs.append(src + dst)
+    return "".join(" ".join(pairs[i:i+24]) + "\n" for i in range(0, len(pairs), 24))
+
+
+def main():
+    unihan = unihan_data()
     legacy = download("pinyin-0.4.0.jar", "https://repo.maven.apache.org/maven2/com/github/houbb/pinyin/0.4.0/pinyin-0.4.0.jar",
                       "b202205ce1e9d659d00e88711f1debfc208a94b063b9885ed2de43a7a3e729be")
     readings = {}
@@ -72,6 +104,9 @@ def main():
     syllables = sorted(set(readings.values()) | {s for values in phrases.values() for s in values})
     ids = {value: i for i, value in enumerate(syllables)}
     alphabet = sorted(set("".join(phrases)))
+    variants = phrase_variants(unihan, set(alphabet), readings)
+    (CACHE / "mandarin-variants.txt").write_text(variants)
+    assert (ROOT / "data/mandarin-variants.txt").read_text() == variants, "Review generated Mandarin variants in build/desktop-slim"
     char_ids = {char: i for i, char in enumerate(alphabet)}
     syllable_width = (len(syllables) - 1).bit_length()
     char_width = (len(alphabet) - 1).bit_length()
