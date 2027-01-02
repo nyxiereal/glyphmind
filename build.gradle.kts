@@ -1,23 +1,30 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+
 plugins {
-    kotlin("multiplatform") version "2.4.21"
+    kotlin("multiplatform") version "2.5.0"
     `maven-publish`
 }
 
 group = "com.github.nyxiereal.glyphmind"
-version = "0.4.0"
+version = "0.4.1"
 
 repositories { mavenCentral() }
 
 kotlin {
-    jvm()
+    jvm { compilerOptions.jvmTarget.set(JvmTarget.JVM_21) }
     iosArm64()
     iosSimulatorArm64()
     iosX64()
-    jvmToolchain(21)
+    jvmToolchain(25)
+    targets.withType<KotlinNativeTarget>().configureEach {
+        // Absolute source paths change the published klib checksum in every checkout.
+        compilerOptions.freeCompilerArgs.add("-Xklib-relative-path-base=$projectDir")
+    }
     sourceSets {
         commonMain.dependencies {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-            implementation("org.jetbrains.kotlinx:kotlinx-io-core:0.9.1")
+            implementation("org.jetbrains.kotlinx:kotlinx-io-core:0.9.3")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

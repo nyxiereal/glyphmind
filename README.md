@@ -12,11 +12,11 @@ repositories {
 }
 
 commonMain.dependencies {
-    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.4.0")
+    implementation("com.github.nyxiereal.glyphmind:glyphmind:0.4.1")
 }
 ```
 
-Kotlin 2.4.21 and coroutines 1.11.0 match Metrolist. The only other runtime dependency is kotlinx-io 0.9.1 for common filesystem operations. JitPack uses JDK 21 and Gradle module metadata. JitPack publishes the multiplatform modules under the `com.github.nyxiereal.glyphmind` group.
+Kotlin 2.5.0 and coroutines 1.11.0 match Metrolist. The only other runtime dependency is kotlinx-io 0.9.3 for common filesystem operations. JitPack uses JDK 25 and Gradle module metadata. JitPack publishes the multiplatform modules under the `com.github.nyxiereal.glyphmind` group.
 
 ## API
 
@@ -54,7 +54,7 @@ Japanese uses a Kotlin port of Kuromoji NORMAL-mode Viterbi tokenization. Confid
 
 ## Dictionary packs
 
-Version 0.4.0 uses [dict-v3](https://github.com/nyxiereal/glyphmind/releases/tag/dict-v3) for core. Library version 0.3.0 still uses `dict-v2`. The compatible Japanese and Mandarin packs retain their `dict-v1` URLs. All packs download separately and are absent from library artifacts. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. Core includes the existing Arabic lexicon and all script lookup tables. No separately sourced Arabic or Hindi exception dataset has been integrated.
+Version 0.4.1 uses [dict-v3](https://github.com/nyxiereal/glyphmind/releases/tag/dict-v3) for core. Library version 0.3.0 still uses `dict-v2`. The compatible Japanese and Mandarin packs retain their `dict-v1` URLs. All packs download separately and are absent from library artifacts. See [formats and installation](docs/packs.md) for checksums, staging, atomic rename and failure behavior. Core includes the existing Arabic lexicon and all script lookup tables. No separately sourced Arabic or Hindi exception dataset has been integrated.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -134,7 +134,7 @@ Each FLORES language has 1,012 held-out sentences. Small Tatoeba sample sizes fo
 
 ## Reproduce and test
 
-Use JDK 21, Python with Unicode 16.0.0 data, such as CPython 3.14, and the pinned NumPy in `scripts/requirements.txt` for training. The normal Kotlin build compiles algorithms and pack pins. It does not embed model weights, lookup tables or corpora and does not download them. Tests that need dictionaries read `build/dict-packs/`.
+Use JDK 25, Python with Unicode 16.0.0 data, such as CPython 3.14, and the pinned NumPy in `scripts/requirements.txt` for training. The normal Kotlin build compiles algorithms and pack pins. It does not embed model weights, lookup tables or corpora and does not download them. Tests that need dictionaries read `build/dict-packs/`.
 
 ```sh
 ./gradlew buildDictionaryPacks # Build all packs; buildCorePack rebuilds only core.

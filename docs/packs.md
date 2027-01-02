@@ -1,6 +1,6 @@
 # Dictionary packs
 
-Run `./gradlew buildDictionaryPacks` with Python 3 and JDK 21. It downloads checksum-pinned Maven Central and Unicode inputs into `build/`, then writes `build/dict-packs/core.gmd`, `japanese.gjp`, `mandarin.bin` and `manifest.json`. Repeated builds must match `data/packs.json`; the script rejects drift. `./gradlew buildCorePack` rebuilds core from the committed model and JSON tables without downloading upstream datasets. Core also matches `data/core-pack.json` and the model checksum in `data/accuracy.json`.
+Run `./gradlew buildDictionaryPacks` with Python 3 and JDK 25. It downloads checksum-pinned Maven Central and Unicode inputs into `build/`, then writes `build/dict-packs/core.gmd`, `japanese.gjp`, `mandarin.bin` and `manifest.json`. Repeated builds must match `data/packs.json`; the script rejects drift. `./gradlew buildCorePack` rebuilds core from the committed model and JSON tables without downloading upstream datasets. Core also matches `data/core-pack.json` and the model checksum in `data/accuracy.json`.
 
 This version installs `dict-v3` as `core-v3`. Older versions can keep using `core-v2` in the same directory. Japanese and Mandarin retain the compatible `dict-v1` assets. Keep the notices and license texts accessible with each release. Never replace a published pack under the same tag.
 
