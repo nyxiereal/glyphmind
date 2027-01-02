@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.github.nyxiereal.glyphmind"
-version = "0.4.1"
+version = "0.4.2"
 
 repositories { mavenCentral() }
 
@@ -17,6 +17,7 @@ kotlin {
     iosSimulatorArm64()
     iosX64()
     jvmToolchain(25)
+    withSourcesJar(publish = false)
     targets.withType<KotlinNativeTarget>().configureEach {
         // Absolute source paths change the published klib checksum in every checkout.
         compilerOptions.freeCompilerArgs.add("-Xklib-relative-path-base=$projectDir")
@@ -62,6 +63,17 @@ publishing.publications.withType<MavenPublication>().configureEach {
             }
         }
         scm { url.set("https://github.com/nyxiereal/glyphmind") }
+    }
+}
+
+// JitPack removes classifiers from Gradle variant URLs. Attach sources only to Maven
+// and publish an unclassified copy for each native metadata URL.
+gradle.projectsEvaluated {
+    publishing.publications.withType<MavenPublication>().configureEach {
+        artifact(tasks.named(if (name == "kotlinMultiplatform") "metadataSourcesJar" else "${name}SourcesJar"))
+        artifacts.filter { it.classifier == "metadata" }.forEach { metadata ->
+            artifact(metadata.file) { builtBy(metadata.buildDependencies) }
+        }
     }
 }
 
