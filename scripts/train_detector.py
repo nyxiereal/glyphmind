@@ -2,7 +2,7 @@
 """Train a quantized character 1..5-gram classifier on pinned FLORES and Tatoeba training splits.
 
 The checksum-pinned test splits are evaluation-only. No lyrics are training data.
-Requires Python with Unicode 16.0.0 and NumPy 2.5.4; no network is used after the FLORES and Unihan archives are cached.
+Requires Python with Unicode 16.0.0 and NumPy 2.6.0; no network is used after the FLORES and Unihan archives are cached.
 """
 import argparse
 from collections import Counter
