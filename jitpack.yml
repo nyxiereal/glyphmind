@@ -1,4 +1,9 @@
-jdk:
-  - openjdk21
 install:
-  - ./gradlew publishToMavenLocal
+  - |
+    set -e
+    curl -fsSL --retry 5 --retry-delay 5 -o /tmp/temurin.tgz https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
+    echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  /tmp/temurin.tgz" | sha256sum -c -
+    mkdir -p /tmp/temurin
+    tar -xzf /tmp/temurin.tgz -C /tmp/temurin --strip-components=1
+    export JAVA_HOME=/tmp/temurin PATH=/tmp/temurin/bin:$PATH
+    ./gradlew publishToMavenLocal --no-daemon
